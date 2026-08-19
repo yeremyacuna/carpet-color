@@ -1,0 +1,43 @@
+# =========================
+# Virtual Environments and Env Files
+# =========================
+venv/
+env/
+.venv/
+.env
+
+# =========================
+# Python - Compiled Files
+# =========================
+__pycache__/
+*.py[cod]
+*$py.class
+
+# =========================
+# PyInstaller (Build Files)
+# =========================
+# Ignore these folders to avoid uploading heavy .exe files to GitHub
+build/
+dist/
+*.spec
+
+# =========================
+# Logs and Local Databases
+# =========================
+*.log
+*.sqlite3
+
+# =========================
+# OS Generated Files
+# =========================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# =========================================
+# Editor / IDE Specific Files
+# =========================================
+.vscode/
+.idea/
+*.swp
+*.swo
