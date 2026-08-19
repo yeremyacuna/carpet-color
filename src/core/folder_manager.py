@@ -21,12 +21,9 @@ class FolderManager:        # Defines a class to keep the code organized using t
             subprocess.run(['attrib', '+r', str(target_dir)], shell=True, check=True)          # CRITICAL: Sets the folder to "Read-Only" ('+r'). Otherwise, Windows ignores 'desktop.ini' entirely.
     
             return True
-            
-        # Si ocurre un error en cualquier línea del 'try', el código salta inmediatamente aquí.
-        # Guardamos el error técnico en la variable 'e' para poder leerlo.
+
+        # If an error occurs in the 'try' block, it catches it and saves the technical details in the 'e' variable.
         except Exception as e:
-            # Imprimimos en la consola interna el error exacto para ayudarnos a depurar.
             print(f"[ERROR DEL SISTEMA] Fallo al modificar la carpeta: {e}")
-            # Devolvemos Falso indicando que la operación fracasó, lo cual servirá luego para 
-            # mostrarle una ventana de error al usuario en la interfaz.
+            
             return False
