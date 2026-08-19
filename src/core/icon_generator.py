@@ -10,6 +10,7 @@ from PIL import Image, ImageColor, ImageEnhance
 
 HEX_COLOR_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 ICON_SIZES = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
+BASE_FOLDER_ASSETS = ("assets/icons/base_folder.png", "assets/base_folder.png")
 
 
 class IconGenerationError(RuntimeError):
@@ -20,6 +21,15 @@ def resource_path(relative_path: str) -> Path:
     """Resolve paths when running from source or a PyInstaller bundle."""
     base_path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
     return base_path / relative_path
+
+
+def first_existing_resource(*relative_paths: str) -> Path:
+    """Return the first bundled resource that exists, or the preferred path."""
+    for relative_path in relative_paths:
+        candidate = resource_path(relative_path)
+        if candidate.exists():
+            return candidate
+    return resource_path(relative_paths[0])
 
 
 def normalize_hex_color(value: str) -> str:
@@ -35,7 +45,7 @@ class FolderIconGenerator:
     @staticmethod
     def generate(hex_color: str, output_path: Path, base_image_path: Path | None = None) -> Path:
         color = normalize_hex_color(hex_color)
-        base_path = base_image_path or resource_path("assets/base_folder.png")
+        base_path = base_image_path or first_existing_resource(*BASE_FOLDER_ASSETS)
 
         if not base_path.exists():
             raise IconGenerationError(f"No se encontró el asset base: {base_path}")
@@ -52,6 +62,13 @@ class FolderIconGenerator:
             raise IconGenerationError(f"No se pudo generar el icono: {exc}") from exc
 
         return output_path
+
+    @staticmethod
+    def load_base_image() -> Image.Image:
+        base_path = first_existing_resource(*BASE_FOLDER_ASSETS)
+        if not base_path.exists():
+            raise IconGenerationError(f"No se encontró el asset base: {base_path}")
+        return Image.open(base_path).convert("RGBA")
 
     @staticmethod
     def _tint(base_image: Image.Image, hex_color: str) -> Image.Image:
