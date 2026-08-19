@@ -1,29 +1,113 @@
-import subprocess           # Imports module to open invisible CMD instances and execute native Windows commands.
-from pathlib import Path    # Modern Python approach for handling file paths as objects, replacing the older 'os' library.   
+from __future__ import annotations
 
-class FolderManager:        # Defines a class to keep the code organized using the Object-Oriented Programming (OOP) paradigm.
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
 
-    @staticmethod           # Decorator indicating this method belongs to the class itself; no instance is needed to use it.
-    def apply_color(folder_path: str, icon_path: str) -> bool:  # Function definition with Type Hinting, specifying it will strictly return a Boolean (True or False).
+from src.core.icon_generator import FolderIconGenerator, IconGenerationError, normalize_hex_color
 
-        try:        # Starts a 'try' block to catch unexpected errors and prevent the program from crashing abruptly.
-            target_dir = Path(folder_path)
-            ini_file = target_dir / "desktop.ini"   # Joins the folder path with the filename, creating the full destination path for "desktop.ini".  
-            
-            if ini_file.exists():   # Checks if a previous 'desktop.ini' file already exists inside that specific folder.
-                subprocess.run(['attrib', '-h', '-s', str(ini_file)], shell=True, check=True)
-            
-            ini_payload = f"[.ShellClassInfo]\nIconResource={icon_path},0\n"    # Creates a string with the exact INI format required by Windows, injecting the 'icon_path' variable.
-              
-            ini_file.write_text(ini_payload, encoding="ansi")   # Writes the payload into the file using 'ansi' encoding, which is the native format Windows expects.
-            
-            subprocess.run(['attrib', '+h', '+s', str(ini_file)], shell=True, check=True)      # Protects the file via CMD by adding Hidden ('+h') and System ('+s') attributes so it won't be deleted.
-            subprocess.run(['attrib', '+r', str(target_dir)], shell=True, check=True)          # CRITICAL: Sets the folder to "Read-Only" ('+r'). Otherwise, Windows ignores 'desktop.ini' entirely.
-    
-            return True
 
-        # If an error occurs in the 'try' block, it catches it and saves the technical details in the 'e' variable.
-        except Exception as e:
-            print(f"[ERROR DEL SISTEMA] Fallo al modificar la carpeta: {e}")
-            
-            return False
+ICON_FILE_NAME = ".carpet-color.ico"
+
+
+@dataclass(frozen=True)
+class FolderColorResult:
+    success: bool
+    message: str
+    folder_path: Path | None = None
+    icon_path: Path | None = None
+    error: str | None = None
+
+
+class FolderManager:
+    """Windows folder customization operations."""
+
+    @staticmethod
+    def apply_color(folder_path: str, hex_color: str) -> FolderColorResult:
+        try:
+            target_dir = FolderManager._validate_folder(folder_path)
+            color = normalize_hex_color(hex_color)
+            icon_path = target_dir / ICON_FILE_NAME
+
+            if icon_path.exists():
+                FolderManager._attrib(icon_path, "-h", "-s")
+
+            FolderIconGenerator.generate(color, icon_path)
+            FolderManager._write_desktop_ini(target_dir, icon_path)
+            FolderManager._attrib(icon_path, "+h", "+s")
+            FolderManager._attrib(target_dir, "+r")
+
+            return FolderColorResult(
+                success=True,
+                message="Color aplicado correctamente. Actualiza el Explorador con F5 si no ves el cambio de inmediato.",
+                folder_path=target_dir,
+                icon_path=icon_path,
+            )
+        except (OSError, subprocess.CalledProcessError, IconGenerationError, ValueError) as exc:
+            return FolderColorResult(
+                success=False,
+                message="No se pudo aplicar el color a la carpeta.",
+                error=str(exc),
+            )
+
+    @staticmethod
+    def restore_folder(folder_path: str) -> FolderColorResult:
+        try:
+            target_dir = FolderManager._validate_folder(folder_path)
+            ini_file = target_dir / "desktop.ini"
+            icon_file = target_dir / ICON_FILE_NAME
+
+            if ini_file.exists():
+                FolderManager._attrib(ini_file, "-h", "-s")
+                ini_file.unlink()
+
+            if icon_file.exists():
+                FolderManager._attrib(icon_file, "-h", "-s")
+                icon_file.unlink()
+
+            FolderManager._attrib(target_dir, "-r")
+            return FolderColorResult(
+                success=True,
+                message="La carpeta se restauró correctamente. Actualiza el Explorador con F5 si hace falta.",
+                folder_path=target_dir,
+            )
+        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+            return FolderColorResult(
+                success=False,
+                message="No se pudo restaurar la carpeta.",
+                error=str(exc),
+            )
+
+    @staticmethod
+    def _validate_folder(folder_path: str) -> Path:
+        if not folder_path or not folder_path.strip():
+            raise ValueError("Selecciona una carpeta válida.")
+
+        target_dir = Path(folder_path).expanduser().resolve()
+        if not target_dir.exists():
+            raise ValueError("La carpeta seleccionada no existe.")
+        if not target_dir.is_dir():
+            raise ValueError("La ruta seleccionada no es una carpeta.")
+
+        return target_dir
+
+    @staticmethod
+    def _write_desktop_ini(target_dir: Path, icon_path: Path) -> None:
+        ini_file = target_dir / "desktop.ini"
+
+        if ini_file.exists():
+            FolderManager._attrib(ini_file, "-h", "-s")
+
+        payload = "[.ShellClassInfo]\n" f"IconResource={icon_path},0\n"
+        ini_file.write_text(payload, encoding=FolderManager._windows_text_encoding(), newline="\r\n")
+        FolderManager._attrib(ini_file, "+h", "+s")
+
+    @staticmethod
+    def _attrib(path: Path, *attributes: str) -> None:
+        command = ["attrib", *attributes, str(path)]
+        subprocess.run(command, check=True, capture_output=True, text=True)
+
+    @staticmethod
+    def _windows_text_encoding() -> str:
+        return "mbcs" if sys.platform == "win32" else "utf-8"
