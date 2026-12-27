@@ -1,104 +1,166 @@
 from __future__ import annotations
 
+import ctypes
 import re
+import struct
 import sys
-import tempfile
+from ctypes import wintypes
+from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageColor, ImageEnhance
+from PIL import Image, ImageColor
 
 
-HEX_COLOR_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
-ICON_SIZES = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
-BASE_FOLDER_ASSETS = ("assets/icons/base_folder.png", "assets/base_folder.png")
+HEX_COLOR_RE = re.compile(r"#?[0-9a-fA-F]{6}")
+ICON_SIZES = (16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 128, 256)
 
 
-class IconGenerationError(RuntimeError):
-    """Raised when a colored folder icon cannot be generated."""
+class IconGenerationError(ValueError):
+    """The color or source folder icon could not be used."""
 
 
 def resource_path(relative_path: str) -> Path:
-    """Resolve paths when running from source or a PyInstaller bundle."""
-    base_path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
-    return base_path / relative_path
-
-
-def first_existing_resource(*relative_paths: str) -> Path:
-    """Return the first bundled resource that exists, or the preferred path."""
-    for relative_path in relative_paths:
-        candidate = resource_path(relative_path)
-        if candidate.exists():
-            return candidate
-    return resource_path(relative_paths[0])
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])) / relative_path
 
 
 def normalize_hex_color(value: str) -> str:
     color = value.strip()
     if not HEX_COLOR_RE.fullmatch(color):
-        raise IconGenerationError("El color debe tener formato HEX, por ejemplo #4F7CFF.")
-    return color.upper() if color.startswith("#") else f"#{color.upper()}"
+        raise IconGenerationError("Enter a six-digit HEX color, such as #3B82F6.")
+    return "#" + color.lstrip("#").upper()
+
+
+class ShellFileInfo(ctypes.Structure):
+    _fields_ = [
+        ("icon", wintypes.HICON),
+        ("resource_index", ctypes.c_int),
+        ("attributes", wintypes.DWORD),
+        ("path", wintypes.WCHAR * 260),
+        ("file_type", wintypes.WCHAR * 80),
+    ]
+
+
+@lru_cache(maxsize=1)
+def _windows_folder_frames() -> dict[int, Image.Image]:
+    """Read the installed shell's folder resource without drawing or scaling it."""
+    if sys.platform != "win32":
+        raise IconGenerationError("The Windows folder icon is only available on Windows.")
+    info = ShellFileInfo()
+    query = ctypes.windll.shell32.SHGetFileInfoW
+    query.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ShellFileInfo),
+                      wintypes.UINT, wintypes.UINT)
+    query.restype = ctypes.c_size_t
+    # Get the generic directory icon location selected by Explorer on this OS.
+    if not query("Carpet Color generic directory", 0x10, ctypes.byref(info), ctypes.sizeof(info), 0x1010):
+        raise IconGenerationError("Windows did not provide its default folder resource.")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.LoadLibraryExW.argtypes = (wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD)
+    kernel.LoadLibraryExW.restype = wintypes.HMODULE
+    kernel.FreeLibrary.argtypes = (wintypes.HMODULE,)
+    kernel.FindResourceW.argtypes = (wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p)
+    kernel.FindResourceW.restype = wintypes.HRSRC
+    kernel.LoadResource.argtypes = (wintypes.HMODULE, wintypes.HRSRC)
+    kernel.LoadResource.restype = wintypes.HGLOBAL
+    kernel.LockResource.argtypes = (wintypes.HGLOBAL,)
+    kernel.LockResource.restype = ctypes.c_void_p
+    kernel.SizeofResource.argtypes = (wintypes.HMODULE, wintypes.HRSRC)
+    kernel.SizeofResource.restype = wintypes.DWORD
+
+    def read_resource(module, resource_id, resource_type):
+        resource = kernel.FindResourceW(module, resource_id, resource_type)
+        if not resource:
+            raise ctypes.WinError(ctypes.get_last_error())
+        data = kernel.LockResource(kernel.LoadResource(module, resource))
+        size = kernel.SizeofResource(module, resource)
+        if not data or not size:
+            raise IconGenerationError("Windows returned an empty folder icon resource.")
+        return ctypes.string_at(data, size)
+
+    if info.resource_index >= 0:
+        raise IconGenerationError("Windows did not return a resource ID for its default folder.")
+    source = Path(info.path)
+    candidates = (source, source.parent / "SystemResources" / (source.name + ".mun"),
+                  source.parent.parent / "SystemResources" / (source.name + ".mun"))
+    for candidate in candidates:
+        module = kernel.LoadLibraryExW(str(candidate), None, 0x22)
+        if not module:
+            continue
+        try:
+            group = read_resource(module, -info.resource_index, 14)
+            frames = {}
+            for offset in range(6, len(group), 14):
+                width, height, colors, reserved, planes, depth, length, resource_id = struct.unpack_from(
+                    "<BBBBHHIH", group, offset
+                )
+                size = width or 256
+                if width != height or size in frames and frames[size][0] >= depth:
+                    continue
+                bitmap = read_resource(module, resource_id, 3)
+                directory = struct.pack("<HHHBBBBHHII", 0, 1, 1, width, height, colors,
+                                        reserved, planes, depth, len(bitmap), 22)
+                with Image.open(BytesIO(directory + bitmap)) as image:
+                    frames[size] = (depth, image.convert("RGBA"))
+            if frames:
+                return {size: frame for size, (_, frame) in frames.items()}
+        except OSError:
+            continue
+        finally:
+            kernel.FreeLibrary(module)
+    raise IconGenerationError("The default folder artwork could not be read from Windows.")
 
 
 class FolderIconGenerator:
-    """Creates Windows .ico files from the base folder PNG."""
+    @staticmethod
+    def load_base_image(size: int = 256) -> Image.Image:
+        frames = _windows_folder_frames()
+        if size in frames:
+            return frames[size].copy()
+        source_size = min((edge for edge in frames if edge > size), default=max(frames))
+        return frames[source_size].resize((size, size), Image.Resampling.LANCZOS)
 
     @staticmethod
-    def generate(hex_color: str, output_path: Path, base_image_path: Path | None = None) -> Path:
+    def preview(hex_color: str) -> Image.Image:
+        return FolderIconGenerator._tint(FolderIconGenerator.load_base_image(), normalize_hex_color(hex_color))
+
+    @staticmethod
+    def generate(hex_color: str, output_path: Path, base_image_path: Path | None = None,
+                 scale_percent: int = 100) -> Path:
+        """Render fixed Explorer sizes, with native frames where the shell supplies them."""
         color = normalize_hex_color(hex_color)
-        base_path = base_image_path or first_existing_resource(*BASE_FOLDER_ASSETS)
-
-        if not base_path.exists():
-            raise IconGenerationError(f"No se encontró el asset base: {base_path}")
-
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        try:
-            with Image.open(base_path).convert("RGBA") as base_image:
-                icon_image = FolderIconGenerator._tint(base_image, color)
-                FolderIconGenerator._save_atomic(icon_image, output_path)
-        except IconGenerationError:
-            raise
-        except Exception as exc:
-            raise IconGenerationError(f"No se pudo generar el icono: {exc}") from exc
-
+        if scale_percent != 100:
+            raise IconGenerationError("Folder icons use the original Windows scale.")
+        frames = []
+        if base_image_path is None:
+            for size in ICON_SIZES:
+                frames.append(FolderIconGenerator._tint(FolderIconGenerator.load_base_image(size), color))
+        else:
+            with Image.open(base_image_path) as source:
+                source = source.convert("RGBA")
+                for size in ICON_SIZES:
+                    content = source.copy()
+                    content.thumbnail((size, size), Image.Resampling.LANCZOS)
+                    frame = Image.new("RGBA", (size, size))
+                    frame.paste(content, ((size - content.width) // 2, (size - content.height) // 2))
+                    frames.append(FolderIconGenerator._tint(frame, color))
+        frames[-1].save(output_path, format="ICO", sizes=[frame.size for frame in frames],
+                        append_images=frames[:-1])
         return output_path
 
     @staticmethod
-    def load_base_image() -> Image.Image:
-        base_path = first_existing_resource(*BASE_FOLDER_ASSETS)
-        if not base_path.exists():
-            raise IconGenerationError(f"No se encontró el asset base: {base_path}")
-        return Image.open(base_path).convert("RGBA")
-
-    @staticmethod
-    def _tint(base_image: Image.Image, hex_color: str) -> Image.Image:
-        target_rgb = ImageColor.getrgb(hex_color)
-        alpha = base_image.getchannel("A")
-        grayscale = base_image.convert("L")
-        color_layer = Image.new("RGBA", base_image.size, (*target_rgb, 255))
-
-        shading = ImageEnhance.Contrast(grayscale).enhance(1.08)
-        tinted_rgb = Image.composite(
-            ImageEnhance.Brightness(color_layer).enhance(1.22),
-            ImageEnhance.Brightness(color_layer).enhance(0.62),
-            shading,
-        )
-        tinted_rgb.putalpha(alpha)
-        return tinted_rgb.resize((256, 256), Image.Resampling.LANCZOS)
-
-    @staticmethod
-    def _save_atomic(image: Image.Image, output_path: Path) -> None:
-        temp_name = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                prefix=".carpet-color-", suffix=".ico", dir=output_path.parent, delete=False
-            ) as temp_file:
-                temp_name = Path(temp_file.name)
-
-            image.save(temp_name, format="ICO", sizes=ICON_SIZES)
-            temp_name.replace(output_path)
-        except Exception as exc:
-            raise IconGenerationError(f"No se pudo guardar el icono: {exc}") from exc
-        finally:
-            if temp_name and temp_name.exists() and temp_name != output_path:
-                temp_name.unlink(missing_ok=True)
+    def _tint(base: Image.Image, color: str) -> Image.Image:
+        target = ImageColor.getrgb(color)
+        pixels = []
+        for red, green, blue, alpha in base.getdata():
+            # Keep neutral paper and retain the antialiasing mask byte for byte.
+            warmth = max(0.0, min(1.0, (min(red - blue, green - blue) - 4) / 24))
+            light = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+            shade = (light - 0.75) * 1.3
+            tint = [channel + (255 - channel) * shade if shade >= 0 else channel * (1 + shade)
+                    for channel in target]
+            rgb = [round(original + (mapped - original) * warmth)
+                   for original, mapped in zip((red, green, blue), tint)]
+            pixels.append((*rgb, alpha))
+        image = Image.new("RGBA", base.size)
+        image.putdata(pixels)
+        return image
