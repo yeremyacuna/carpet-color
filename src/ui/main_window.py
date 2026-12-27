@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from tkinter import TclError, filedialog, font, messagebox
+from tkinter import TclError, Toplevel, filedialog, font, messagebox
 
 import customtkinter as ctk
 from PIL import Image, ImageColor
@@ -441,14 +441,18 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
 
     def _show_tools(self):
         if self._tools is not None and self._tools.winfo_exists():
-            self._tools.focus()
+            self._tools.lift()
+            self._tools.focus_set()
             return
-        self._tools = window = ctk.CTkToplevel(self, fg_color=BG)
-        window.title("Carpet Color · History and settings")
-        window.geometry("620x460")
-        window.minsize(520, 365)
-        window.transient(self)
-        window.iconbitmap(str(resource_path("assets/branding/icons/color-fold-app.ico")))
+        # The native dialog stays mapped when the main window redraws its themed title bar.
+        self._tools = dialog = Toplevel(self)
+        dialog.title("Carpet Color · History and settings")
+        dialog.geometry("620x460")
+        dialog.minsize(520, 365)
+        dialog.transient(self)
+        dialog.iconbitmap(str(resource_path("assets/branding/icons/color-fold-app.ico")))
+        window = ctk.CTkFrame(dialog, corner_radius=0, fg_color=BG)
+        window.pack(fill="both", expand=True)
         window.grid_columnconfigure(0, weight=1)
         window.grid_rowconfigure(3, weight=1)
         settings = self.app_state.settings
@@ -472,7 +476,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             recent.grid(row=1, column=0, sticky="ew", padx=16, pady=(1, 6))
             self._label(recent, "Recent colors", 14, True).pack(side="left", padx=(0, 10))
             for color in self.app_state.recent_colors[:5]:
-                self._button(recent, " ", lambda value=color: self._use_recent_color(window, value),
+                self._button(recent, " ", lambda value=color: self._use_recent_color(dialog, value),
                              fg_color=color, hover_color=color, width=25, height=25).pack(side="left", padx=(0, 4))
         self._label(window, "Recent folders", 18, True).grid(row=2, column=0, sticky="ew", padx=16)
         frame = ctk.CTkScrollableFrame(window, fg_color=CARD)
@@ -484,7 +488,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             self._label(frame, f"{entry.name}   {entry.color}", wraplength=220).grid(
                 row=row, column=0, sticky="ew", padx=8, pady=4
             )
-            self._button(frame, "Use", lambda item=entry: self._use_history(window, item), width=56).grid(
+            self._button(frame, "Use", lambda item=entry: self._use_history(dialog, item), width=56).grid(
                 row=row, column=1, padx=4, pady=4
             )
             self._button(frame, "Open", lambda item=entry: self._open_history(item.path), width=65).grid(
@@ -493,7 +497,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         actions = ctk.CTkFrame(window, fg_color="transparent")
         actions.grid(row=4, column=0, padx=16, pady=(0, 16), sticky="ew")
         self._button(actions, "Copy selected path", self._copy_path).pack(side="left")
-        self._button(actions, "Clear history", lambda: self._clear_history(window)).pack(side="right")
+        self._button(actions, "Clear history", lambda: self._clear_history(dialog)).pack(side="right")
 
     def _set_history_limit(self, value):
         self.app_state.settings.max_history_items = int(value)
