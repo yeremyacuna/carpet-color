@@ -78,6 +78,13 @@ Choose a folder, select one of the preset colors or enter a custom HEX value, pr
 
 Explore the [Color Fold brand assets](assets/branding/) and the [brand palette](assets/branding/palette/colors.json).
 
+### Desktop design concept
+
+<div align="center">
+  <img src="assets/previews/desktop-light-concept.png" width="100%" alt="Carpet Color desktop light theme — design concept, not a screenshot" />
+  <p><em>Light theme · design concept, not a screenshot of the running application.</em></p>
+</div>
+
 Application screenshots are not published in the repository yet. Verified Windows 11 screenshots will be added after the current local build has been reviewed and captured.
 
 `assets/base_folder.png` is the source image used to generate folder icons; it is not an application screenshot or the product logo.
