@@ -2,672 +2,541 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import TclError, filedialog, font, messagebox
 
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageColor
 
-from src.core.app_state import AppState, DEFAULT_MAX_HISTORY
+from src.core.app_state import AppState
 from src.core.folder_manager import FolderManager
 from src.core.icon_generator import FolderIconGenerator, IconGenerationError, normalize_hex_color, resource_path
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
 except ImportError:
-    DND_FILES = None
-    TkinterDnD = None
+    DND_FILES = TkinterDnD = None
+
+
+BG = ("#F1F1FC", "#080F25")
+SIDEBAR = ("#E9EAF9", "#080F23")
+CARD = ("#FAFAFF", "#111B37")
+INSET = ("#F1F1FD", "#101B36")
+BORDER = ("#CED2E9", "#344570")
+TEXT = ("#0B1437", "#F8FAFC")
+MUTED = ("#4C5676", "#CDD6EB")
+BLUE = ("#075DDF", "#075DDF")
+HOVER = ("#DFE3F8", "#243759")
+SUCCESS = ("#08773B", "#78F3AA")
+ERROR = ("#A91C3F", "#FDA6BB")
+PRESETS = ("#0B1437", "#3B82F6", "#0EA5E9", "#14B8A6", "#6366F1",
+           "#8B5CF6", "#F472B6", "#F59E0B", "#F8FAFC")
+SCALES = ("90%", "100%", "110%", "125%")
+THEMES = ("Light", "Dark", "System")
 
 
 class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
-    """Dashboard-style UI for Carpet Color."""
-
-    PRESET_COLORS = (
-        "#F97316",
-        "#FACC15",
-        "#84CC16",
-        "#22C55E",
-        "#14B8A6",
-        "#06B6D4",
-        "#3B82F6",
-        "#6366F1",
-        "#A855F7",
-        "#EC4899",
-        "#EF4444",
-        "#64748B",
-    )
-
-    NAV_ITEMS = ("Inicio", "Historial", "Colores", "Iconos", "Configuracion", "Acerca de")
-
-    def __init__(self):
-        super().__init__()
+    def __init__(self, state_path: Path | None = None):
+        self.app_state = AppState(state_path)
+        settings = self.app_state.settings
+        ctk.set_appearance_mode(settings.appearance_mode)
+        ctk.set_widget_scaling(self._scale_value(settings.ui_scale))
+        super().__init__(fg_color=BG)
+        available_fonts = {family.casefold() for family in font.families(self)}
+        self.family = "Segoe UI Variable" if "segoe ui variable" in available_fonts else "Segoe UI"
+        self.dnd_available = False
         if TkinterDnD:
-            self.TkdndVersion = TkinterDnD._require(self)
-
-        self.app_state = AppState()
-        ctk.set_appearance_mode(self.app_state.settings.appearance_mode)
-        ctk.set_default_color_theme("blue")
-        ctk.set_widget_scaling(self._scale_value(self.app_state.settings.ui_scale))
-
-        self.title("Carpet Color")
-        self._set_window_icon()
-        self.geometry("1180x760")
-        self.minsize(900, 600)
-        self.resizable(True, True)
-
-        self.folder_path_var = ctk.StringVar()
-        self.hex_color_var = ctk.StringVar(value=self.app_state.recent_colors[0] if self.app_state.recent_colors else "#3B82F6")
-        self.status_var = ctk.StringVar(value="Selecciona una carpeta y elige un color.")
-        self.folder_name_var = ctk.StringVar(value="Sin carpeta seleccionada")
-        self.folder_status_var = ctk.StringVar(value="Pendiente")
-        self.selected_color_label_var = ctk.StringVar(value=self.hex_color_var.get())
-        self.custom_icon_path_var = ctk.StringVar()
-        self.current_section = "Inicio"
-        self.preview_image = None
-        self.preview_size = 220
-        self.resize_after_id = None
-        self.nav_buttons: dict[str, ctk.CTkButton] = {}
-
-        self._build_shell()
-        self._show_section("Inicio")
-        self._refresh_color_ui()
-        self.bind("<Configure>", self._schedule_resize_refresh)
-
-    def _build_shell(self) -> None:
-        self.grid_columnconfigure(0, minsize=232, weight=0)
-        self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
-
-        self.sidebar = ctk.CTkFrame(self, corner_radius=0, fg_color=("#F4F6F8", "#171717"))
-        self.sidebar.grid(row=0, column=0, sticky="nsew")
-        self.sidebar.grid_columnconfigure(0, weight=1)
-        self.sidebar.grid_rowconfigure(9, weight=1)
-
-        self._build_branding()
-        self._build_navigation()
-
-        self.content = ctk.CTkFrame(self, corner_radius=0, fg_color=("#FFFFFF", "#202020"))
-        self.content.grid(row=0, column=1, sticky="nsew")
-        self.content.grid_columnconfigure(0, weight=1)
-        self.content.grid_rowconfigure(0, weight=0)
-        self.content.grid_rowconfigure(1, weight=1)
-
-    def _set_window_icon(self) -> None:
-        icon_path = resource_path("assets/logo.ico")
-        if icon_path.exists():
             try:
-                self.iconbitmap(str(icon_path))
-            except Exception:
+                self.TkdndVersion = TkinterDnD._require(self)
+                self.dnd_available = True
+            except (RuntimeError, TclError):
                 pass
 
-    def _build_branding(self) -> None:
-        logo_path = resource_path("assets/my_icon.png")
-        if logo_path.exists():
-            with Image.open(logo_path).convert("RGBA") as logo:
-                self.logo_image = ctk.CTkImage(logo, size=(44, 44))
-        else:
-            self.logo_image = None
+        self.title("Carpet Color")
+        self.iconbitmap(str(resource_path("assets/branding/icons/color-fold-app.ico")))
+        self.geometry("1150x604")
+        self.minsize(700, 520)
+        initial = self.app_state.recent_colors[0] if self.app_state.recent_colors else PRESETS[1]
+        self.folder_path_var = ctk.StringVar()
+        self.hex_color_var = ctk.StringVar(value=initial)
+        self.status_var = ctk.StringVar()
+        self._preview_color = None
+        self._preview_image = None
+        self._resize_job = None
+        self._stacked = None
+        self._busy = False
+        self._tools = None
 
-        brand = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        brand.grid(row=0, column=0, sticky="ew", padx=20, pady=(24, 20))
-        brand.grid_columnconfigure(1, weight=1)
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+        self._build_sidebar()
+        self._build_workspace()
+        self._update_drop_target()
+        self.hex_color_var.trace_add("write", self._on_color_changed)
+        self._on_color_changed()
+        self.bind("<Configure>", self._schedule_layout, add="+")
+        self.bind("<F11>", lambda _event: self.attributes("-fullscreen", not self.attributes("-fullscreen")))
+        self.bind("<Escape>", lambda _event: self.attributes("-fullscreen", False))
+        self.after_idle(self._layout_cards)
 
-        if self.logo_image:
-            ctk.CTkLabel(brand, image=self.logo_image, text="").grid(row=0, column=0, rowspan=2, padx=(0, 12))
+    def _font(self, size=15, *, bold=False):
+        return ctk.CTkFont(family=self.family, size=size, weight="bold" if bold else "normal")
 
-        ctk.CTkLabel(brand, text="Carpet Color", font=ctk.CTkFont(size=21, weight="bold"), anchor="w").grid(
-            row=0, column=1, sticky="ew"
-        )
-        ctk.CTkLabel(
-            brand,
-            text="Personalizacion de carpetas",
-            text_color=("#64748B", "#A7AFBD"),
-            anchor="w",
-        ).grid(row=1, column=1, sticky="ew")
+    def _label(self, parent, text="", size=15, bold=False, **kwargs):
+        options = {"font": self._font(size, bold=bold), "text_color": TEXT, "anchor": "w", "justify": "left"}
+        options.update(kwargs)
+        return ctk.CTkLabel(parent, text=text, **options)
 
-    def _build_navigation(self) -> None:
-        for index, item in enumerate(self.NAV_ITEMS, start=1):
-            button = ctk.CTkButton(
-                self.sidebar,
-                text=item,
-                height=38,
-                anchor="w",
-                fg_color="transparent",
-                text_color=("#111827", "#F9FAFB"),
-                hover_color=("#E5E7EB", "#2F2F2F"),
-                command=lambda section=item: self._show_section(section),
-            )
-            button.grid(row=index, column=0, sticky="ew", padx=14, pady=3)
-            self.nav_buttons[item] = button
-
-    def _clear_content(self) -> None:
-        if self.resize_after_id:
-            self.after_cancel(self.resize_after_id)
-            self.resize_after_id = None
-        for widget in self.content.winfo_children():
-            widget.destroy()
-
-    def _show_section(self, section: str) -> None:
-        self.current_section = section
-        self._clear_content()
-        self._update_nav_state()
-
-        builders = {
-            "Inicio": self._build_home,
-            "Historial": self._build_history,
-            "Colores": self._build_colors,
-            "Iconos": self._build_icons,
-            "Configuracion": self._build_settings,
-            "Acerca de": self._build_about,
+    def _button(self, parent, text, command, *, primary=False, **kwargs):
+        options = {
+            "height": 39, "corner_radius": 11, "font": self._font(15, bold=True),
+            "fg_color": BLUE if primary else INSET,
+            "text_color": "#FFFFFF" if primary else TEXT,
+            "hover_color": ("#104FB5", "#2272EE") if primary else HOVER,
+            "border_width": 1, "border_color": BLUE if primary else BORDER,
         }
-        builders[section]()
-        self.after_idle(self._refresh_responsive_layout)
+        options.update(kwargs)
+        button = ctk.CTkButton(parent, text=text, command=command, **options)
+        # CTk paints the button on a canvas, which needs an explicit keyboard focus target.
+        canvas = button._canvas
+        canvas.configure(takefocus=1)
+        normal_border = options["border_color"]
+        canvas.bind("<FocusIn>", lambda _event: button.configure(border_color="#3B82F6", border_width=2), "+")
+        canvas.bind("<FocusOut>", lambda _event: button.configure(border_color=normal_border, border_width=1), "+")
+        canvas.bind("<Return>", lambda _event: button.invoke(), "+")
+        canvas.bind("<space>", lambda _event: button.invoke(), "+")
+        return button
 
-    def _update_nav_state(self) -> None:
-        for name, button in self.nav_buttons.items():
-            active = name == self.current_section
-            button.configure(
-                fg_color=("#DCEBFF", "#0F3A5F") if active else "transparent",
-                text_color=("#0F172A", "#F8FAFC") if active else ("#111827", "#F9FAFB"),
-            )
-
-    def _build_header(self, title: str, subtitle: str) -> None:
-        header = ctk.CTkFrame(self.content, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=32, pady=(26, 10))
-        header.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(header, text=title, font=ctk.CTkFont(size=28, weight="bold"), anchor="w").grid(
-            row=0, column=0, sticky="ew"
+    def _build_sidebar(self):
+        sidebar = self._scrollable(self, SIDEBAR, width=220)
+        sidebar.grid(row=0, column=0, sticky="nsew")
+        sidebar.grid_columnconfigure(0, weight=1)
+        with Image.open(resource_path("assets/branding/icons/color-fold-app.ico")) as image:
+            self.brand_image = ctk.CTkImage(image.convert("RGBA"), size=(76, 76))
+        badge = self._label(sidebar, image=self.brand_image, fg_color=CARD, corner_radius=16,
+                            border_width=1, border_color=BORDER, anchor="center")
+        badge.grid(row=0, column=0, sticky="w", padx=14, pady=(22, 10))
+        self._label(sidebar, "Carpet Color", 24, True).grid(row=1, column=0, sticky="ew", padx=14)
+        self._label(sidebar, "Make every folder yours.", 14, text_color=MUTED).grid(
+            row=2, column=0, sticky="ew", padx=14, pady=(0, 15)
         )
-        ctk.CTkLabel(header, text=subtitle, text_color=("#64748B", "#A7AFBD"), anchor="w").grid(
-            row=1, column=0, sticky="ew", pady=(6, 0)
-        )
-
-    def _build_home(self) -> None:
-        self._build_header(
-            "Personaliza una carpeta",
-            "Selecciona, previsualiza y aplica. Elegir un color nunca modifica la carpeta hasta que pulses Aplicar.",
-        )
-
-        body = ctk.CTkFrame(self.content, fg_color="transparent")
-        body.grid(row=1, column=0, sticky="nsew", padx=32, pady=(12, 30))
-        body.grid_columnconfigure(0, weight=3, uniform="home")
-        body.grid_columnconfigure(1, weight=2, uniform="home")
-        body.grid_rowconfigure(0, weight=1)
-
-        workspace = ctk.CTkFrame(body, corner_radius=8)
-        workspace.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
-        workspace.grid_columnconfigure(0, weight=1)
-        workspace.grid_rowconfigure(1, weight=1)
-
-        self._build_folder_panel(workspace)
-        self._build_action_panel(workspace)
-
-        color_panel = ctk.CTkFrame(body, corner_radius=8)
-        color_panel.grid(row=0, column=1, sticky="nsew")
-        color_panel.grid_columnconfigure(0, weight=1)
-        color_panel.grid_rowconfigure(5, weight=1)
-        self._build_color_panel(color_panel)
-
-    def _build_folder_panel(self, parent: ctk.CTkFrame) -> None:
-        panel = ctk.CTkFrame(parent, fg_color="transparent")
-        panel.grid(row=0, column=0, sticky="ew", padx=22, pady=(22, 14))
-        panel.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(panel, text="Carpeta seleccionada", font=ctk.CTkFont(size=18, weight="bold"), anchor="w").grid(
-            row=0, column=0, columnspan=2, sticky="ew"
-        )
-
-        self.drop_area = ctk.CTkFrame(
-            panel,
-            corner_radius=8,
-            border_width=2,
-            border_color=("#CBD5E1", "#3F3F46"),
-            fg_color=("#F8FAFC", "#262626"),
-        )
-        self.drop_area.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 12))
-        self.drop_area.grid_columnconfigure(0, weight=1)
-
-        self.folder_name_label = ctk.CTkLabel(
-            self.drop_area,
-            textvariable=self.folder_name_var,
-            font=ctk.CTkFont(size=16, weight="bold"),
-            anchor="w",
-        )
-        self.folder_name_label.grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 2))
-
-        self.folder_path_label = ctk.CTkLabel(
-            self.drop_area,
-            textvariable=self.folder_path_var,
-            text_color=("#64748B", "#A7AFBD"),
-            anchor="w",
-        )
-        self.folder_path_label.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 16))
-
-        self._register_drop_target()
-
-        ctk.CTkButton(panel, text="Explorar", width=110, command=self._browse_folder).grid(
-            row=2, column=0, sticky="w"
-        )
-        ctk.CTkButton(panel, text="Copiar ruta", width=110, fg_color="transparent", border_width=1, command=self._copy_path).grid(
-            row=2, column=1, sticky="e"
-        )
-
-    def _build_action_panel(self, parent: ctk.CTkFrame) -> None:
-        actions = ctk.CTkFrame(parent, fg_color="transparent")
-        actions.grid(row=1, column=0, sticky="nsew", padx=22, pady=(0, 22))
-        actions.grid_columnconfigure(0, weight=1)
-        actions.grid_columnconfigure(1, weight=1)
-        actions.grid_rowconfigure(1, weight=1)
-
-        ctk.CTkLabel(actions, text="Acciones", font=ctk.CTkFont(size=18, weight="bold"), anchor="w").grid(
-            row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12)
-        )
-
-        status_box = ctk.CTkFrame(actions, corner_radius=8, fg_color=("#EEF2F7", "#292929"))
-        status_box.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(0, 14))
-        status_box.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(status_box, text="Estado", anchor="w", text_color=("#64748B", "#A7AFBD")).grid(
-            row=0, column=0, sticky="ew", padx=18, pady=(14, 2)
-        )
-        self.operation_status_label = ctk.CTkLabel(
-            status_box,
-            textvariable=self.status_var,
-            anchor="w",
-            justify="left",
-            wraplength=420,
-        )
-        self.operation_status_label.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 14))
-
-        self.apply_button = ctk.CTkButton(
-            actions,
-            text="Aplicar Color",
-            height=46,
-            font=ctk.CTkFont(size=15, weight="bold"),
-            command=self._apply_color,
-        )
-        self.apply_button.grid(row=2, column=0, sticky="ew", padx=(0, 8))
-
-        self.restore_button = ctk.CTkButton(
-            actions,
-            text="Restaurar",
-            height=46,
-            fg_color="transparent",
-            border_width=1,
-            command=self._restore_folder,
-        )
-        self.restore_button.grid(row=2, column=1, sticky="ew", padx=(8, 0))
-
-    def _build_color_panel(self, parent: ctk.CTkFrame) -> None:
-        ctk.CTkLabel(parent, text="Color seleccionado", font=ctk.CTkFont(size=18, weight="bold"), anchor="w").grid(
-            row=0, column=0, sticky="ew", padx=22, pady=(22, 10)
-        )
-
-        current = ctk.CTkFrame(parent, fg_color="transparent")
-        current.grid(row=1, column=0, sticky="ew", padx=22, pady=(0, 14))
-        current.grid_columnconfigure(1, weight=1)
-        self.current_color_swatch = ctk.CTkFrame(current, width=42, height=42, corner_radius=8, fg_color=self.hex_color_var.get())
-        self.current_color_swatch.grid(row=0, column=0, padx=(0, 12))
-        self.current_color_swatch.grid_propagate(False)
-        ctk.CTkLabel(current, textvariable=self.selected_color_label_var, anchor="w", font=ctk.CTkFont(weight="bold")).grid(
-            row=0, column=1, sticky="ew"
-        )
-
-        palette = ctk.CTkFrame(parent, fg_color="transparent")
-        palette.grid(row=2, column=0, sticky="ew", padx=18, pady=(0, 14))
-        for index, color in enumerate(self.PRESET_COLORS):
-            palette.grid_columnconfigure(index % 6, weight=1)
-            swatch = ctk.CTkButton(
-                palette,
-                text="",
-                width=34,
-                height=34,
-                corner_radius=8,
-                fg_color=color,
-                hover_color=color,
-                command=lambda selected=color: self._select_color(selected),
-            )
-            swatch.grid(row=index // 6, column=index % 6, sticky="ew", padx=4, pady=4)
-
-        hex_row = ctk.CTkFrame(parent, fg_color="transparent")
-        hex_row.grid(row=3, column=0, sticky="ew", padx=22, pady=(0, 10))
-        hex_row.grid_columnconfigure(0, weight=1)
-        self.hex_entry = ctk.CTkEntry(hex_row, textvariable=self.hex_color_var, height=38)
-        self.hex_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
-        self.hex_entry.bind("<KeyRelease>", lambda _event: self._on_hex_changed())
-        ctk.CTkButton(hex_row, text="Usar HEX", width=96, command=self._on_hex_changed).grid(row=0, column=1)
-
-        self.preview_label = ctk.CTkLabel(parent, text="")
-        self.preview_label.grid(row=4, column=0, sticky="n", padx=22, pady=(8, 10))
-
-        recent_label = ctk.CTkLabel(parent, text="Recientes", anchor="w", text_color=("#64748B", "#A7AFBD"))
-        recent_label.grid(row=6, column=0, sticky="ew", padx=22, pady=(4, 6))
-        self.recent_colors_frame = ctk.CTkFrame(parent, fg_color="transparent")
-        self.recent_colors_frame.grid(row=7, column=0, sticky="ew", padx=18, pady=(0, 20))
-        self._render_recent_colors(self.recent_colors_frame)
-
-    def _build_history(self) -> None:
-        self._build_header("Historial", "Reutiliza carpetas y colores sin guardar datos innecesarios.")
-        frame = ctk.CTkScrollableFrame(self.content, corner_radius=8)
-        frame.grid(row=1, column=0, sticky="nsew", padx=32, pady=(12, 30))
-        frame.grid_columnconfigure(0, weight=1)
-
-        if not self.app_state.history:
-            ctk.CTkLabel(frame, text="Todavia no hay carpetas en el historial.", text_color=("#64748B", "#A7AFBD")).grid(
-                row=0, column=0, sticky="ew", padx=18, pady=18
-            )
-            return
-
-        for index, entry in enumerate(self.app_state.history):
-            row = ctk.CTkFrame(frame, corner_radius=8, fg_color=("#F8FAFC", "#262626"))
-            row.grid(row=index, column=0, sticky="ew", padx=10, pady=6)
-            row.grid_columnconfigure(1, weight=1)
-
-            swatch = ctk.CTkFrame(row, width=28, height=28, corner_radius=7, fg_color=entry.color)
-            swatch.grid(row=0, column=0, padx=14, pady=14)
-            swatch.grid_propagate(False)
-
-            text = ctk.CTkFrame(row, fg_color="transparent")
-            text.grid(row=0, column=1, sticky="ew", pady=10)
-            text.grid_columnconfigure(0, weight=1)
-            ctk.CTkLabel(text, text=entry.name, font=ctk.CTkFont(weight="bold"), anchor="w").grid(row=0, column=0, sticky="ew")
-            ctk.CTkLabel(text, text=entry.path, text_color=("#64748B", "#A7AFBD"), anchor="w").grid(row=1, column=0, sticky="ew")
-
-            ctk.CTkButton(row, text="Usar", width=74, command=lambda item=entry: self._load_history_entry(item)).grid(
-                row=0, column=2, padx=(8, 4), pady=12
-            )
-            ctk.CTkButton(row, text="Abrir", width=74, fg_color="transparent", border_width=1, command=lambda item=entry: self._open_path(item.path)).grid(
-                row=0, column=3, padx=(4, 14), pady=12
-            )
-
-        ctk.CTkButton(frame, text="Limpiar historial", fg_color="transparent", border_width=1, command=self._clear_history).grid(
-            row=len(self.app_state.history), column=0, sticky="e", padx=10, pady=(14, 10)
-        )
-
-    def _build_colors(self) -> None:
-        self._build_header("Colores", "Paleta visual y colores recientes para repetir estilos rapidamente.")
-        frame = ctk.CTkFrame(self.content, corner_radius=8)
-        frame.grid(row=1, column=0, sticky="nsew", padx=32, pady=(12, 30))
-        frame.grid_columnconfigure(0, weight=1)
-        frame.grid_columnconfigure(1, weight=1)
-        self._build_color_panel(frame)
-
-    def _build_icons(self) -> None:
-        self._build_header("Iconos", "Carril avanzado para usar .ico personalizados sin abandonar el flujo de color.")
-        frame = ctk.CTkFrame(self.content, corner_radius=8)
-        frame.grid(row=1, column=0, sticky="nsew", padx=32, pady=(12, 30))
-        frame.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(frame, text="Icono personalizado", font=ctk.CTkFont(size=18, weight="bold"), anchor="w").grid(
-            row=0, column=0, sticky="ew", padx=22, pady=(22, 8)
-        )
-        ctk.CTkLabel(
-            frame,
-            text="Puedes seleccionar un .ico y aplicarlo a la carpeta actual. El modo principal de color generado sigue disponible.",
-            text_color=("#64748B", "#A7AFBD"),
-            anchor="w",
-        ).grid(row=1, column=0, sticky="ew", padx=22, pady=(0, 18))
-
-        row = ctk.CTkFrame(frame, fg_color="transparent")
-        row.grid(row=2, column=0, sticky="ew", padx=22, pady=(0, 14))
-        row.grid_columnconfigure(0, weight=1)
-        ctk.CTkEntry(row, textvariable=self.custom_icon_path_var, state="readonly", height=38).grid(row=0, column=0, sticky="ew", padx=(0, 10))
-        ctk.CTkButton(row, text="Importar .ico", width=120, command=self._browse_custom_icon).grid(row=0, column=1)
-
-        ctk.CTkButton(frame, text="Aplicar icono personalizado", height=44, command=self._apply_custom_icon).grid(
-            row=3, column=0, sticky="ew", padx=22, pady=(4, 22)
-        )
-
-    def _build_settings(self) -> None:
-        self._build_header("Configuracion", "Preferencias locales simples, listas para evolucionar con el producto.")
-        frame = ctk.CTkFrame(self.content, corner_radius=8)
-        frame.grid(row=1, column=0, sticky="nsew", padx=32, pady=(12, 30))
-        frame.grid_columnconfigure(1, weight=1)
-
-        ctk.CTkLabel(frame, text="Tema", anchor="w").grid(row=0, column=0, sticky="w", padx=22, pady=(24, 12))
-        theme = ctk.CTkSegmentedButton(frame, values=["dark", "light", "system"], command=self._set_theme)
-        theme.set(self.app_state.settings.appearance_mode)
-        theme.grid(row=0, column=1, sticky="ew", padx=22, pady=(24, 12))
-
-        ctk.CTkLabel(frame, text="Escala", anchor="w").grid(row=1, column=0, sticky="w", padx=22, pady=12)
-        scale = ctk.CTkOptionMenu(frame, values=["90%", "100%", "110%", "125%"], command=self._set_scale)
+        self._divider(sidebar, 3)
+        self._label(sidebar, "Theme", 16, True).grid(row=4, column=0, sticky="ew", padx=14, pady=(12, 4))
+        theme = self._segment(sidebar, THEMES, self._set_theme)
+        theme.set(self.app_state.settings.appearance_mode.title())
+        theme.grid(row=5, column=0, sticky="ew", padx=14)
+        self._divider(sidebar, 6)
+        self._label(sidebar, "Scale", 16, True).grid(row=7, column=0, sticky="ew", padx=14, pady=(12, 4))
+        scale = self._segment(sidebar, SCALES, self._set_scale)
         scale.set(self.app_state.settings.ui_scale)
-        scale.grid(row=1, column=1, sticky="ew", padx=22, pady=12)
-
-        drag = ctk.CTkCheckBox(frame, text="Habilitar Drag & Drop", command=self._toggle_drag_drop)
-        if self.app_state.settings.enable_drag_drop:
-            drag.select()
-        drag.grid(row=2, column=0, columnspan=2, sticky="w", padx=22, pady=12)
-
-        remember = ctk.CTkCheckBox(frame, text="Recordar historial de carpetas", command=self._toggle_history)
-        if self.app_state.settings.remember_history:
-            remember.select()
-        remember.grid(row=3, column=0, columnspan=2, sticky="w", padx=22, pady=12)
-
-        ctk.CTkLabel(frame, text="Maximo historial", anchor="w").grid(row=4, column=0, sticky="w", padx=22, pady=12)
-        max_history = ctk.CTkOptionMenu(frame, values=["10", "20", "30", "50"], command=self._set_max_history)
-        max_history.set(str(self.app_state.settings.max_history_items or DEFAULT_MAX_HISTORY))
-        max_history.grid(row=4, column=1, sticky="ew", padx=22, pady=12)
-
-        ctk.CTkLabel(frame, text="Datos locales", anchor="w").grid(row=5, column=0, sticky="w", padx=22, pady=12)
-        ctk.CTkLabel(frame, text=str(self.app_state.state_path), text_color=("#64748B", "#A7AFBD"), anchor="w").grid(
-            row=5, column=1, sticky="ew", padx=22, pady=12
+        scale.grid(row=8, column=0, sticky="ew", padx=14)
+        self._divider(sidebar, 9)
+        self.restore_button = self._button(sidebar, "↶  Restore Folder", self._restore_folder)
+        self.restore_button.grid(row=10, column=0, sticky="ew", padx=14, pady=(16, 8))
+        self._button(sidebar, "History and settings", self._show_tools, height=34).grid(
+            row=11, column=0, sticky="ew", padx=14, pady=(0, 16)
         )
 
-    def _build_about(self) -> None:
-        self._build_header("Acerca de", "Carpet Color prepara carpetas visuales sin pedir iconos manuales.")
-        frame = ctk.CTkFrame(self.content, corner_radius=8)
-        frame.grid(row=1, column=0, sticky="nsew", padx=32, pady=(12, 30))
-        frame.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(
-            frame,
-            text="Version de desarrollo\nPython + CustomTkinter + Pillow\nPreparado para empaquetado con PyInstaller/MSIX.",
-            justify="left",
-            anchor="w",
-        ).grid(row=0, column=0, sticky="ew", padx=22, pady=22)
+    @staticmethod
+    def _divider(parent, row):
+        ctk.CTkFrame(parent, height=1, corner_radius=0, fg_color=BORDER).grid(
+            row=row, column=0, sticky="ew", padx=14, pady=(15, 0)
+        )
 
-    def _register_drop_target(self) -> None:
-        if not getattr(self, "drop_area", None) or not TkinterDnD or not DND_FILES:
-            return
-        if not self.app_state.settings.enable_drag_drop:
-            return
-        self.drop_area.drop_target_register(DND_FILES)
-        self.drop_area.dnd_bind("<<Drop>>", self._handle_drop)
+    def _segment(self, parent, values, command):
+        return ctk.CTkSegmentedButton(
+            parent, values=list(values), height=36, font=self._font(13, bold=True),
+            fg_color=BORDER, text_color=TEXT, selected_color=("#FFFFFF", "#234783"),
+            selected_hover_color=HOVER, unselected_color=INSET, unselected_hover_color=HOVER, command=command,
+        )
 
-    def _handle_drop(self, event) -> None:
+    def _build_workspace(self):
+        workspace = self._scrollable(self, BG)
+        workspace.grid(row=0, column=1, sticky="nsew")
+        workspace.grid_columnconfigure(0, weight=1)
+        header = ctk.CTkFrame(workspace, fg_color=BG)
+        header.grid(row=0, column=0, sticky="ew", padx=22, pady=(20, 16))
+        header.grid_columnconfigure(0, weight=1)
+        light = self._header_accent(BG[0], ("#8B5CF6", "#F472B6", "#F59E0B"), 0.23)
+        dark = self._header_accent(BG[1], ("#3B82F6", "#8B5CF6", "#F472B6"), 0.46)
+        accent = ctk.CTkImage(light, dark, (275, 85))
+        self.header_accent = self._label(header, image=accent, anchor="e", fg_color=BG)
+        self.heading = self._label(header, "Change folder color", 34, True)
+        self.heading.grid(row=0, column=0, sticky="w")
+        self.subtitle = self._label(header, "Choose a target folder and apply a custom color.", 16, text_color=MUTED)
+        self.subtitle.grid(row=1, column=0, sticky="w", pady=(3, 5))
+        self.cards_header = header
+        self.cards = ctk.CTkFrame(workspace, fg_color="transparent")
+        self.cards.grid(row=2, column=0, sticky="ew", padx=22, pady=(0, 22))
+        self.target = ctk.CTkFrame(self.cards, corner_radius=18, fg_color=CARD, border_width=1, border_color=BORDER)
+        self.color = ctk.CTkFrame(self.cards, corner_radius=18, fg_color=CARD, border_width=1, border_color=BORDER)
+        for card in (self.target, self.color):
+            card.grid_columnconfigure(0, weight=1)
+        self._build_target()
+        self._build_color()
+
+    @staticmethod
+    def _scrollable(parent, color, **kwargs):
+        frame = ctk.CTkScrollableFrame(parent, corner_radius=0, fg_color=color,
+                                      scrollbar_button_color=BORDER, scrollbar_button_hover_color=HOVER, **kwargs)
+
+        def update_scrollbar(start, end):
+            frame._scrollbar.set(start, end)
+            if float(start) <= 0 and float(end) >= 1:
+                frame._scrollbar.grid_remove()
+            else:
+                frame._scrollbar.grid()
+
+        frame._parent_canvas.configure(yscrollcommand=update_scrollbar)
+        return frame
+
+    @staticmethod
+    def _header_accent(background, stops, opacity):
+        base = ImageColor.getrgb(background)
+        colors = [ImageColor.getrgb(color) for color in stops]
+        image = Image.new("RGB", (550, 170), base)
+        pixels = []
+        for y in range(image.height):
+            for x in range(image.width):
+                t = x / (image.width - 1)
+                wave = (y - 161 + 102 * t ** 2.2) / 38
+                band = min(2, max(0, int(wave * 3)))
+                fade = max(0, min(1, wave, (image.height - 1 - y) / 26)) * t * opacity
+                pixels.append(tuple(round(a + (b - a) * fade) for a, b in zip(base, colors[band])))
+        image.putdata(pixels)
+        return image
+
+    def _build_target(self):
+        target = self.target
+        self._label(target, "Target folder", 23, True).grid(row=0, column=0, sticky="ew", padx=18, pady=(15, 2))
+        self._label(target, "Select the folder you want to color.", text_color=MUTED).grid(
+            row=1, column=0, sticky="ew", padx=18, pady=(0, 14)
+        )
+        self.path_entry = ctk.CTkEntry(
+            target, width=100, height=40, textvariable=self.folder_path_var, state="readonly",
+            font=self._font(14), fg_color=INSET, border_color=BORDER, text_color=TEXT,
+        )
+        self.path_entry.grid(row=2, column=0, sticky="ew", padx=18, pady=(0, 16))
+        self.drop_area = ctk.CTkFrame(target, corner_radius=13, fg_color=INSET, border_width=1, border_color=BORDER)
+        self.drop_area.grid(row=3, column=0, sticky="nsew", padx=18)
+        self.drop_area.grid_columnconfigure(0, weight=1)
+        target.grid_rowconfigure(3, weight=1)
+        self._label(self.drop_area, "⇧", 46, anchor="center", text_color=("#245DAD", "#73BDFF")).grid(
+            row=0, column=0, pady=(24, 0)
+        )
+        self.drop_label = self._label(self.drop_area, "", 16, True, anchor="center")
+        self.drop_label.grid(row=1, column=0, sticky="ew", padx=6, pady=(2, 0))
+        self._label(self.drop_area, "or click Browse Folder below", 13, anchor="center", text_color=MUTED).grid(
+            row=2, column=0, sticky="ew", padx=6, pady=(0, 21)
+        )
+        self.browse_button = self._button(target, "Browse Folder", self._browse_folder)
+        self.browse_button.grid(row=4, column=0, sticky="ew", padx=18, pady=16)
+
+    def _build_color(self):
+        color = self.color
+        self._label(color, "Color", 23, True).grid(row=0, column=0, sticky="ew", padx=18, pady=(15, 2))
+        self._label(color, "Pick a color or enter a HEX value.", text_color=MUTED).grid(
+            row=1, column=0, sticky="ew", padx=18, pady=(0, 14)
+        )
+        palette = ctk.CTkFrame(color, fg_color="transparent")
+        palette.grid(row=2, column=0, sticky="ew", padx=15)
+        self.swatches = {}
+        for index, value in enumerate(PRESETS):
+            palette.grid_columnconfigure(index, weight=1, uniform="swatches")
+            swatch = self._button(
+                palette, " ", lambda hex_value=value: self.hex_color_var.set(hex_value), width=24,
+                height=33, corner_radius=9, fg_color=value, hover_color=value,
+                text_color="#0B1437" if index in (2, 3, 6, 7, 8) else "#FFFFFF",
+            )
+            swatch.grid(row=0, column=index, sticky="ew", padx=3)
+            self.swatches[value] = swatch
+
+        entry = ctk.CTkFrame(color, fg_color="transparent")
+        entry.grid(row=3, column=0, sticky="ew", padx=18, pady=14)
+        entry.grid_columnconfigure(0, weight=1)
+        self.hex_entry = ctk.CTkEntry(
+            entry, width=100, height=39, textvariable=self.hex_color_var, font=self._font(15),
+            border_color=BORDER, fg_color=INSET, text_color=TEXT,
+        )
+        self.hex_entry.grid(row=0, column=0, sticky="ew", padx=(0, 10))
+        self.hex_entry.bind("<Return>", lambda _event: self._commit_preview())
+        self._button(entry, "Preview", self._commit_preview, width=94).grid(row=0, column=1, sticky="ew")
+
+        actions = ctk.CTkFrame(color, fg_color="transparent")
+        actions.grid(row=4, column=0, sticky="ew", padx=18, pady=(0, 16))
+        actions.grid_columnconfigure(1, weight=1)
+        tile = ctk.CTkFrame(actions, width=136, height=136, corner_radius=23, fg_color=INSET,
+                            border_width=1, border_color=BORDER)
+        tile.grid(row=0, column=0, rowspan=2, padx=(0, 12), sticky="nw")
+        tile.grid_propagate(False)
+        tile.grid_columnconfigure(0, weight=1)
+        tile.grid_rowconfigure(0, weight=1)
+        self.preview_label = self._label(tile, "", 13, anchor="center", wraplength=116)
+        self.preview_label.grid(row=0, column=0, sticky="nsew")
+        self.preview_error = self._label(tile, "Preview unavailable", 13, anchor="center", wraplength=116)
+        action_column = ctk.CTkFrame(actions, fg_color="transparent")
+        action_column.grid(row=0, column=1, sticky="new", pady=(10, 4))
+        action_column.grid_columnconfigure(0, weight=1)
+        self.apply_button = self._button(action_column, "✓  Apply Color", self._apply_color, primary=True, width=120)
+        self.apply_button.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        self.status_label = self._label(
+            action_column, textvariable=self.status_var, size=14, text_color=MUTED, wraplength=170,
+        )
+        self.status_label.grid(row=1, column=0, sticky="ew")
+        self.status_label.bind("<Configure>", lambda event: self.status_label.configure(
+            wraplength=max(110, int(event.width / self._effective_scale()) - 2)
+        ))
+
+    def _schedule_layout(self, event):
+        if event.widget is self:
+            if self._resize_job:
+                self.after_cancel(self._resize_job)
+            self._resize_job = self.after(85, self._layout_cards)
+
+    def _layout_cards(self):
+        self._resize_job = None
+        width = self.winfo_width() / self._effective_scale()
+        stacked = width < 975
+        content_width = max(270, int(width - 292))
+        self.heading.configure(wraplength=content_width)
+        self.subtitle.configure(wraplength=content_width)
+        if width >= 1025:
+            self.header_accent.place(relx=1, rely=1, anchor="se")
+            self.heading.lift()
+            self.subtitle.lift()
+        else:
+            self.header_accent.place_forget()
+        if self._stacked == stacked:
+            return
+        self._stacked = stacked
+        self.cards.grid_columnconfigure(0, weight=1, minsize=0 if stacked else 260)
+        self.cards.grid_columnconfigure(1, weight=0 if stacked else 2, minsize=0 if stacked else 350)
+        self.target.grid(row=0, column=0, sticky="nsew", padx=(0, 0 if stacked else 12))
+        self.color.grid(row=1 if stacked else 0, column=0 if stacked else 1, sticky="nsew",
+                        pady=(12 if stacked else 0, 0))
+
+    def _effective_scale(self):
+        return self.cards._get_widget_scaling()
+
+    def _update_drop_target(self):
+        enabled = self.dnd_available and self.app_state.settings.enable_drag_drop
+        self.drop_label.configure(text="Drag and drop a folder here" if enabled else "Choose a target folder")
+        if not self.dnd_available:
+            return
+        for target in (self.drop_area, *self.drop_area.winfo_children()):
+            if enabled:
+                target.drop_target_register(DND_FILES)
+                target.dnd_bind("<<Drop>>", self._handle_drop)
+            else:
+                target.drop_target_unregister()
+
+    def _handle_drop(self, event):
         paths = self.tk.splitlist(event.data)
-        if paths:
+        if len(paths) == 1:
             self._set_folder(paths[0])
+        else:
+            self._status("Drop one folder at a time.", ERROR)
+        return "copy"
 
-    def _browse_folder(self) -> None:
-        folder = filedialog.askdirectory(title="Selecciona la carpeta a modificar")
+    def _browse_folder(self):
+        folder = filedialog.askdirectory(parent=self, title="Select a folder", mustexist=True)
         if folder:
             self._set_folder(folder)
 
-    def _set_folder(self, folder: str) -> None:
-        candidate = Path(folder)
-        if candidate.is_dir():
-            resolved = candidate.resolve()
-            self.folder_path_var.set(str(resolved))
-            self.folder_name_var.set(resolved.name or str(resolved))
-            self.folder_status_var.set("Lista")
-            self.status_var.set("Carpeta lista. Revisa la vista previa y aplica cuando quieras.")
-        else:
-            self.status_var.set("Solo se pueden seleccionar carpetas.")
+    def _set_folder(self, folder):
+        try:
+            resolved = FolderManager._validate_folder(folder)
+        except (OSError, ValueError) as error:
+            self._status(str(error), ERROR)
+            return
+        self.folder_path_var.set(str(resolved))
+        self.path_entry.xview_moveto(1)
+        self._on_color_changed()
 
-    def _select_color(self, color: str) -> None:
-        self.hex_color_var.set(color)
-        self._refresh_color_ui()
+    def _commit_preview(self):
+        try:
+            self.hex_color_var.set(normalize_hex_color(self.hex_color_var.get()))
+        except IconGenerationError as error:
+            self._status(str(error), ERROR)
 
-    def _on_hex_changed(self) -> None:
-        self._refresh_color_ui()
-
-    def _refresh_color_ui(self) -> None:
+    def _on_color_changed(self, *_args):
+        valid = False
         try:
             color = normalize_hex_color(self.hex_color_var.get())
-            self.hex_color_var.set(color)
-            self.selected_color_label_var.set(color)
-            if self._widget_exists("current_color_swatch"):
-                self.current_color_swatch.configure(fg_color=color)
-            self._refresh_preview()
-        except IconGenerationError:
-            self.selected_color_label_var.set("HEX invalido")
-            if self._widget_exists("preview_label"):
-                self.preview_label.configure(image=None, text="HEX invalido")
+            if color != self._preview_color:
+                image = FolderIconGenerator.preview(color)
+                if self._preview_image is None:
+                    self._preview_image = ctk.CTkImage(image, size=(122, 122))
+                    self.preview_label.configure(image=self._preview_image)
+                else:
+                    self._preview_image.configure(light_image=image)
+                self._preview_color = color
+            self.preview_error.grid_remove()
+            self.preview_label.grid()
+            for value, swatch in self.swatches.items():
+                swatch.configure(text="✓" if value == color else " ")
+            valid = True
+        except (IconGenerationError, OSError) as error:
+            self._preview_color = None
+            self.preview_label.grid_remove()
+            self.preview_error.grid(row=0, column=0, sticky="nsew")
+            for swatch in self.swatches.values():
+                swatch.configure(text=" ")
+            self._status(str(error), ERROR)
+        if valid:
+            self._status("Ready to apply." if self.folder_path_var.get() else "Choose a target folder.",
+                         SUCCESS if self.folder_path_var.get() else MUTED)
+        self._sync_actions()
 
-    def _refresh_preview(self) -> None:
-        if not self._widget_exists("preview_label"):
-            return
-        try:
-            with FolderIconGenerator.load_base_image() as base_image:
-                preview = FolderIconGenerator._tint(base_image, self.hex_color_var.get())
-            self.preview_image = ctk.CTkImage(preview, size=(self.preview_size, self.preview_size))
-            self.preview_label.configure(image=self.preview_image, text="")
-        except (OSError, IconGenerationError, ValueError):
-            self.preview_label.configure(image=None, text="No se pudo cargar la vista previa")
+    def _sync_actions(self):
+        selected = self.folder_path_var.get() and not self._busy
+        self.restore_button.configure(state="normal" if selected else "disabled")
+        self.apply_button.configure(state="normal" if selected and self._preview_color else "disabled")
 
-    def _render_recent_colors(self, parent: ctk.CTkFrame) -> None:
-        for widget in parent.winfo_children():
-            widget.destroy()
-        colors = self.app_state.recent_colors or [self.hex_color_var.get()]
-        for index, color in enumerate(colors[:8]):
-            parent.grid_columnconfigure(index, weight=1)
-            ctk.CTkButton(
-                parent,
-                text="",
-                width=30,
-                height=30,
-                corner_radius=8,
-                fg_color=color,
-                hover_color=color,
-                command=lambda selected=color: self._select_color(selected),
-            ).grid(row=0, column=index, sticky="ew", padx=4, pady=4)
+    def _status(self, message, color=MUTED):
+        self.status_var.set(message)
+        self.status_label.configure(text_color=color)
 
-    def _apply_color(self) -> None:
-        self._set_busy(True, "Generando icono...")
+    def _apply_color(self):
+        self._run_operation(lambda: FolderManager.apply_color(self.folder_path_var.get(), self.hex_color_var.get()),
+                            record_history=True)
+
+    def _restore_folder(self):
+        self._run_operation(lambda: FolderManager.restore_folder(self.folder_path_var.get()))
+
+    def _run_operation(self, operation, record_history=False):
+        self._busy = True
+        self._sync_actions()
+        self._status("Updating folder…")
         self.update_idletasks()
-        self.status_var.set("Aplicando cambios de Windows...")
-        result = FolderManager.apply_color(self.folder_path_var.get(), self.hex_color_var.get())
-        self._set_busy(False)
+        try:
+            result = operation()
+            if result.success and record_history and result.folder_path and self._preview_color:
+                try:
+                    self.app_state.record_color_application(result.folder_path, self._preview_color)
+                except OSError as error:
+                    self._status(f"{result.message} Could not save history: {error}", ERROR)
+                    return
+            self._status(result.message if result.success else result.error or result.message,
+                         SUCCESS if result.success else ERROR)
+        finally:
+            self._busy = False
+            self._sync_actions()
 
-        if result.success and result.folder_path:
-            self.app_state.record_color_application(result.folder_path, self.hex_color_var.get())
-            self.status_var.set("Color aplicado correctamente.")
-            self._refresh_color_ui()
-            messagebox.showinfo("Color aplicado", result.message)
+    def _set_theme(self, value):
+        ctk.set_appearance_mode(value)
+        self.app_state.settings.appearance_mode = value.lower()
+        self._save_settings()
+
+    def _set_scale(self, value):
+        self.app_state.settings.ui_scale = value
+        ctk.set_widget_scaling(self._scale_value(value))
+        self._layout_cards()
+        self._save_settings()
+
+    def _save_settings(self):
+        try:
+            self.app_state.save()
+        except OSError as error:
+            self._status(f"Could not save settings: {error}", ERROR)
+
+    def _show_tools(self):
+        if self._tools is not None and self._tools.winfo_exists():
+            self._tools.focus()
             return
+        self._tools = window = ctk.CTkToplevel(self, fg_color=BG)
+        window.title("Carpet Color · History and settings")
+        window.geometry("620x460")
+        window.minsize(520, 365)
+        window.transient(self)
+        window.iconbitmap(str(resource_path("assets/branding/icons/color-fold-app.ico")))
+        window.grid_columnconfigure(0, weight=1)
+        window.grid_rowconfigure(3, weight=1)
+        settings = self.app_state.settings
+        choices = ctk.CTkFrame(window, fg_color=CARD)
+        choices.grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 8))
+        for index, (field, label) in enumerate((
+            ("enable_drag_drop", "Enable drag and drop"), ("remember_history", "Remember folder history"),
+        )):
+            box = ctk.CTkCheckBox(choices, text=label, font=self._font(14), text_color=TEXT)
+            if getattr(settings, field):
+                box.select()
+            box.configure(command=lambda name=field, widget=box: self._set_preference(name, widget.get()))
+            box.grid(row=index, column=0, sticky="w", padx=12, pady=8)
 
-        self.status_var.set(result.error or result.message)
-        messagebox.showerror("No se pudo aplicar", self._compose_error_message(result.message, result.error))
+        self._label(choices, "History limit", 14).grid(row=0, column=1, padx=12, sticky="w")
+        limit = ctk.CTkOptionMenu(choices, values=["10", "20", "30", "50"], command=self._set_history_limit)
+        limit.set(str(settings.max_history_items))
+        limit.grid(row=1, column=1, padx=12, pady=8, sticky="w")
+        if self.app_state.recent_colors:
+            recent = ctk.CTkFrame(window, fg_color="transparent")
+            recent.grid(row=1, column=0, sticky="ew", padx=16, pady=(1, 6))
+            self._label(recent, "Recent colors", 14, True).pack(side="left", padx=(0, 10))
+            for color in self.app_state.recent_colors[:5]:
+                self._button(recent, " ", lambda value=color: self._use_recent_color(window, value),
+                             fg_color=color, hover_color=color, width=25, height=25).pack(side="left", padx=(0, 4))
+        self._label(window, "Recent folders", 18, True).grid(row=2, column=0, sticky="ew", padx=16)
+        frame = ctk.CTkScrollableFrame(window, fg_color=CARD)
+        frame.grid(row=3, column=0, sticky="nsew", padx=16, pady=8)
+        frame.grid_columnconfigure(0, weight=1)
+        if not self.app_state.history:
+            self._label(frame, "No folders in history.", text_color=MUTED).grid(padx=8, pady=8, sticky="w")
+        for row, entry in enumerate(self.app_state.history):
+            self._label(frame, f"{entry.name}   {entry.color}", wraplength=220).grid(
+                row=row, column=0, sticky="ew", padx=8, pady=4
+            )
+            self._button(frame, "Use", lambda item=entry: self._use_history(window, item), width=56).grid(
+                row=row, column=1, padx=4, pady=4
+            )
+            self._button(frame, "Open", lambda item=entry: self._open_history(item.path), width=65).grid(
+                row=row, column=2, padx=4, pady=4
+            )
+        actions = ctk.CTkFrame(window, fg_color="transparent")
+        actions.grid(row=4, column=0, padx=16, pady=(0, 16), sticky="ew")
+        self._button(actions, "Copy selected path", self._copy_path).pack(side="left")
+        self._button(actions, "Clear history", lambda: self._clear_history(window)).pack(side="right")
 
-    def _restore_folder(self) -> None:
-        result = FolderManager.restore_folder(self.folder_path_var.get())
-        if result.success:
-            self.status_var.set("Carpeta restaurada correctamente.")
-            messagebox.showinfo("Carpeta restaurada", result.message)
-            return
-        self.status_var.set(result.error or result.message)
-        messagebox.showerror("No se pudo restaurar", self._compose_error_message(result.message, result.error))
+    def _set_history_limit(self, value):
+        self.app_state.settings.max_history_items = int(value)
+        self.app_state.history = self.app_state.history[:int(value)]
+        self._save_settings()
 
-    def _browse_custom_icon(self) -> None:
-        icon = filedialog.askopenfilename(title="Selecciona un icono", filetypes=[("Iconos", "*.ico")])
-        if icon:
-            self.custom_icon_path_var.set(icon)
+    def _set_preference(self, name, value):
+        setattr(self.app_state.settings, name, bool(value))
+        self._update_drop_target()
+        self._save_settings()
 
-    def _apply_custom_icon(self) -> None:
-        result = FolderManager.apply_custom_icon(self.folder_path_var.get(), self.custom_icon_path_var.get())
-        if result.success and result.folder_path:
-            self.app_state.record_color_application(result.folder_path, self.hex_color_var.get(), icon_type="custom_ico")
-            self.status_var.set("Icono personalizado aplicado correctamente.")
-            messagebox.showinfo("Icono aplicado", result.message)
-            return
-        messagebox.showerror("No se pudo aplicar", self._compose_error_message(result.message, result.error))
-
-    def _load_history_entry(self, entry) -> None:
-        self.folder_path_var.set(entry.path)
-        self.folder_name_var.set(entry.name)
+    def _use_history(self, window, entry):
         self.hex_color_var.set(entry.color)
-        self._refresh_color_ui()
-        self._show_section("Inicio")
-        self.status_var.set("Entrada del historial cargada. Puedes reaplicar el color.")
+        self._set_folder(entry.path)
+        window.destroy()
 
-    def _open_path(self, path: str) -> None:
-        if Path(path).exists():
+    def _open_history(self, path):
+        try:
             os.startfile(path)
-        else:
-            self.status_var.set("La carpeta del historial ya no existe.")
+        except OSError as error:
+            messagebox.showerror("Could not open folder", str(error), parent=self._tools)
 
-    def _copy_path(self) -> None:
+    def _clear_history(self, window):
+        if messagebox.askyesno("Clear history", "Clear the saved folder history?", parent=window):
+            self.app_state.history.clear()
+            self._save_settings()
+            window.destroy()
+            self._show_tools()
+
+    def _use_recent_color(self, window, color):
+        self.hex_color_var.set(color)
+        window.destroy()
+
+    def _copy_path(self):
         path = self.folder_path_var.get()
         if not path:
-            self.status_var.set("No hay ruta para copiar.")
+            messagebox.showinfo("Target folder", "Choose a target folder first.", parent=self._tools)
             return
         self.clipboard_clear()
         self.clipboard_append(path)
-        self.status_var.set("Ruta copiada al portapapeles.")
-
-    def _clear_history(self) -> None:
-        if messagebox.askyesno("Limpiar historial", "¿Quieres eliminar el historial local de Carpet Color?"):
-            self.app_state.clear_history()
-            self._show_section("Historial")
-
-    def _set_theme(self, value: str) -> None:
-        self.app_state.settings.appearance_mode = value
-        ctk.set_appearance_mode(value)
-        self.app_state.save()
-
-    def _set_scale(self, value: str) -> None:
-        self.app_state.settings.ui_scale = value
-        ctk.set_widget_scaling(self._scale_value(value))
-        self.app_state.save()
-        self.after_idle(self._refresh_responsive_layout)
-
-    def _toggle_drag_drop(self) -> None:
-        self.app_state.settings.enable_drag_drop = not self.app_state.settings.enable_drag_drop
-        self.app_state.save()
-
-    def _toggle_history(self) -> None:
-        self.app_state.settings.remember_history = not self.app_state.settings.remember_history
-        self.app_state.save()
-
-    def _set_max_history(self, value: str) -> None:
-        self.app_state.settings.max_history_items = int(value)
-        self.app_state.history = self.app_state.history[: self.app_state.settings.max_history_items]
-        self.app_state.save()
-
-    def _set_busy(self, busy: bool, message: str | None = None) -> None:
-        state = "disabled" if busy else "normal"
-        for name in ("apply_button", "restore_button"):
-            if self._widget_exists(name):
-                getattr(self, name).configure(state=state)
-        if message:
-            self.status_var.set(message)
-
-    def _schedule_resize_refresh(self, _event=None) -> None:
-        if self.resize_after_id:
-            self.after_cancel(self.resize_after_id)
-        self.resize_after_id = self.after(60, self._refresh_responsive_layout)
-
-    def _refresh_responsive_layout(self) -> None:
-        self.resize_after_id = None
-        width = max(self.content.winfo_width(), 1)
-        if self.current_section in {"Inicio", "Colores"} and self._widget_exists("preview_label"):
-            self.preview_size = max(150, min(260, int(width * 0.19)))
-            self._refresh_preview()
-        if self._widget_exists("operation_status_label"):
-            self.operation_status_label.configure(wraplength=max(280, int(width * 0.42)))
-        if self._widget_exists("folder_path_label"):
-            self.folder_path_label.configure(wraplength=max(280, int(width * 0.48)))
-
-    def _widget_exists(self, attribute_name: str) -> bool:
-        widget = getattr(self, attribute_name, None)
-        return bool(widget and widget.winfo_exists())
+        self._tools.destroy()
+        self._status("Folder path copied.")
 
     @staticmethod
-    def _scale_value(value: str) -> float:
-        return int(value.rstrip("%")) / 100
-
-    @staticmethod
-    def _compose_error_message(message: str, error: str | None) -> str:
-        if not error:
-            return message
-        return f"{message}\n\nDetalle: {error}"
+    def _scale_value(value):
+        return int(value.rstrip("%")) / 100 if value in SCALES else 1.0
