@@ -6,7 +6,7 @@
 
 **Customize Windows 11 folder icons with colors that fit your workflow.**
 
-A Python desktop application that generates color-tinted folder icons and applies them to selected folders through Windows Explorer metadata.
+Recolor the Windows folder icon and manage the result from one desktop window.
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011-0078D4?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48ZyBmaWxsPSIjZmZmIj48cGF0aCBkPSJNMCAwaDd2N0gwek05IDBoN3Y3SDl6TTAgOWg3djdIMHpNOSA5aDd2N0g5eiIvPjwvZz48L3N2Zz4%3D)](#getting-started)
 [![Language](https://img.shields.io/badge/language-Python-3776AB?style=for-the-badge&logo=python&logoColor=white)](#tech-stack)
@@ -22,134 +22,34 @@ A Python desktop application that generates color-tinted folder icons and applie
 
 </div>
 
----
+## Overview
 
-## 📑 Table of Contents
+Carpet Color lets you identify folders in Windows Explorer by color. It reads the standard folder artwork from the installed Windows shell, keeps its geometry and transparency, and writes an ICO with 15 sizes from 16 to 256 pixels. The Color Fold artwork appears on the app and its executable.
 
-- [Overview](#overview)
-- [Features](#features)
-- [Preview](#preview)
-- [How It Works](#how-it-works)
-- [Tech Stack](#tech-stack)
-- [Getting Started](#getting-started)
-- [Using the App](#using-the-app)
-- [Project Structure](#project-structure)
-- [Safety and Current Limitations](#safety-and-current-limitations)
-- [Distribution](#distribution)
-- [License](#license)
+## Features
 
----
+- Choose a target with the Windows folder picker or drag in a directory.
+- Pick one of nine Color Fold presets or enter a six-digit HEX color. The preview uses the same rendering as the generated icon.
+- Reapply a color or restore the folder's prior icon configuration.
+- Choose Light, Dark, or System and scale the controls from 90% to 125%. Narrow windows stack the cards and keep the controls accessible by scrolling.
+- Reuse recent colors and folders through local history. Folder history and drag and drop can be disabled in settings.
 
-<a id="overview"></a>
-## 📋 Overview
+## Preview
 
-**Carpet Color** is a Windows 11 desktop application for customizing folder icons with colors of your choice. It generates a Windows `.ico` file from a base folder image, then applies that icon to a selected folder using the `desktop.ini` mechanism supported by Windows Explorer.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/previews/carpet-color-dark.png">
+  <img src="assets/previews/carpet-color-light.png" width="100%" alt="Carpet Color running on Windows 11 with a blue folder preview and Color applied status">
+</picture>
 
-Choose a folder, select one of the preset colors or enter a custom HEX value, preview the result, and apply the generated icon. The interface also includes a folder restoration action, light and dark appearance modes, and adjustable UI scaling.
+The original desktop and mobile explorations are archived under [design concepts](assets/previews/). The app runs on Windows desktop.
 
-<a id="features"></a>
-## ✨ Features
+## How it works
 
-- **Folder selection:** choose a folder with the Windows folder picker or drag and drop it into the application.
-- **Preset color palette:** select from ten built-in colors.
-- **Custom HEX colors:** enter a six-digit HEX color value.
-- **Icon preview:** preview the tinted folder icon before applying it.
-- **ICO generation:** create a multi-resolution `.ico` file from the bundled base PNG using Pillow.
-- **Windows Explorer integration:** write `desktop.ini` metadata and set the required file and folder attributes with the Windows `attrib` command.
-- **Restore action:** remove the folder customization files created by the current implementation.
-- **Appearance settings:** switch between light and dark themes.
-- **UI scaling:** choose 90%, 100%, 110%, or 125% widget scaling.
+The app preserves the existing `desktop.ini` settings and replaces the shell icon keys for as long as a Carpet Color customization is active. Restoration reinstates the previous `desktop.ini` bytes, attributes and original folder read-only state. A per-folder journal holds the recovery data and is cleaned up after a successful restore. The app asks Explorer to refresh the target and parent folder after each change.
 
-<a id="preview"></a>
-## 🖼️ Preview
+If Windows refuses a change, Carpet Color rolls back using the journal. If another program edits an active folder's `desktop.ini`, the app preserves that edit and reports that it could not safely proceed.
 
-<div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/logos/lockup-horizontal-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/logos/lockup-horizontal-light.png">
-    <img src="assets/branding/logos/lockup-horizontal-light.png" width="360" alt="Carpet Color brand wordmark" />
-  </picture>
-  <p></p>
-  <img src="assets/branding/icons/app-icon-light.png" width="100" alt="Light app icon" />
-  <img src="assets/branding/icons/app-icon-dark.png" width="100" alt="Dark app icon" />
-  <img src="assets/branding/icons/app-icon-outline.png" width="100" alt="Outline app icon" />
-  <p><em>Color Fold · application icon variants</em></p>
-</div>
-
-Explore the [Color Fold brand assets](assets/branding/) and the [brand palette](assets/branding/palette/colors.json).
-
-<details>
-<summary>Color palette and typography</summary>
-
-<img src="assets/branding/palette/color-palette.png" width="100%" alt="Color Fold palette — exact color values are also provided in JSON and CSS" />
-
-<img src="assets/branding/typography/typography-board.png" width="100%" alt="Color Fold typography — Inter and Segoe UI Variable" />
-
-</details>
-
-### Desktop design concept
-
-<div align="center">
-  <img src="assets/previews/desktop-light-concept.png" width="100%" alt="Carpet Color desktop light theme — design concept, not a screenshot" />
-  <p><em>Light theme · design concept, not a screenshot of the running application.</em></p>
-</div>
-
-<div align="center">
-  <img src="assets/previews/desktop-dark-concept.png" width="100%" alt="Carpet Color desktop dark theme — design concept, not a screenshot" />
-  <p><em>Dark theme · design concept, not a screenshot.</em></p>
-</div>
-
-<details>
-<summary>Mobile exploration (concept only — not a functional mobile app)</summary>
-
-<img src="assets/previews/mobile-exploration-concept.png" width="100%" alt="Mobile exploration — conceptual design only" />
-
-</details>
-
-Application screenshots are not published in the repository yet. Verified Windows 11 screenshots will be added after the current local build has been reviewed and captured.
-
-`assets/base_folder.png` is the source image used to generate folder icons; it is not an application screenshot or the product logo.
-
-<a id="how-it-works"></a>
-## 🏗️ How It Works
-
-The application is organized into three main layers:
-
-| Layer | Implementation | Responsibility |
-|---|---|---|
-| Desktop UI | `src/ui/main_window.py` | Folder selection, color palette, HEX input, preview, appearance and scaling controls |
-| Icon generation | `src/core/icon_generator.py` | Tint the base PNG and generate the `.ico` file |
-| Windows integration | `src/core/folder_manager.py` | Write `desktop.ini` and manage Windows file and folder attributes |
-
-The current apply flow is:
-
-```text
-CustomTkinter UI
-      │
-      ▼
-FolderIconGenerator (Pillow)
-      │
-      ├── assets/base_folder.png
-      │
-      ▼
-.carpet-color.ico
-      │
-      ▼
-FolderManager
-      │
-      ├── desktop.ini
-      └── Windows attrib command
-      │
-      ▼
-Windows Explorer
-```
-
-The generated icon is stored in the selected folder as `.carpet-color.ico`. Windows Explorer reads the folder's `desktop.ini` metadata to display the custom icon. If the icon does not refresh immediately, press **F5** in File Explorer.
-
-<a id="tech-stack"></a>
-## 🛠️ Tech Stack
-
-<div align="center">
+## Tech stack
 
 <table align="center">
 <thead>
@@ -182,175 +82,73 @@ The generated icon is stored in the selected folder as `.carpet-color.ico`. Wind
 </tbody>
 </table>
 
-</div>
+## Getting started
 
-**Application:** Python 3.10+ is the runtime. CustomTkinter 6.0.0 provides the desktop interface, Pillow 11.3.0 handles image processing and multi-resolution ICO generation, and tkinterdnd2 0.4.3 provides optional drag-and-drop support. Windows 11 and File Explorer are the target environment; folder customization uses the `desktop.ini` mechanism and the Windows `attrib` command.
+### Run a local review build
 
-**Development tooling:** Git and GitHub are used for source control and repository hosting. PyInstaller 6.22.1 is declared in `requirements.txt`, and the source includes bundle-aware resource-path handling. However, an executable build and release package have not been verified or published.
+Open `Carpet Color.exe` on Windows 11. The executable bundles Python and the desktop dependencies. Keep it anywhere you can run Windows applications. This is a local review build awaiting release approval.
 
-**Icon note:** CustomTkinter, Pillow and PyInstaller badges use symbols from their official project resources. The tkinterdnd2 badge uses a descriptive drag-and-drop symbol; the Windows 11 badge uses the recognizable four-pane mark.
+### Run from source
 
-<a id="getting-started"></a>
-## 🚀 Getting Started
-
-### For End Users
-
-A verified Windows executable has not been published yet, so there is currently no `.exe` available to download.
-
-Once a verified, self-contained Windows release is available:
-
-1. Open [GitHub Releases](https://github.com/yeremyacuna/carpet-color/releases).
-2. Download the `.exe` asset from the release.
-3. Run the downloaded executable.
-
-A packaged `.exe` is intended to run without requiring a separate Python installation.
-
-### For Developers (Run from Source)
-
-#### Prerequisites
-
-- Windows 11.
-- Python 3.10 or newer installed and available from the terminal.
-- Git.
-
-#### Clone and Install
-
-Open PowerShell and run:
+The review build was made with 64-bit Python 3.14.3 on Windows 11. From the project root, create a virtual environment and install the pinned dependencies.
 
 ```powershell
-# 1. Clone the repository
-git clone https://github.com/yeremyacuna/carpet-color.git
-cd carpet-color
-
-# 2. Create a virtual environment
-py -m venv .venv
-
-# 3. Activate the environment
-.\.venv\Scripts\Activate.ps1
-
-# 4. Install the pinned dependencies
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-#### Run from Source
-
-From the repository root, with the virtual environment active:
-
-```powershell
-python -m src.main
-```
-
-If you prefer not to activate the environment, run the interpreter directly:
-
-```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m src.main
 ```
 
-<a id="using-the-app"></a>
-## 🖱️ Using the App
+### Build the executable
 
-1. Launch Carpet Color.
-2. Select a destination folder using **Browse** or drag and drop a folder into the drop area.
-3. Choose a preset color or enter a custom HEX value.
-4. Select **Preview** to inspect the generated folder icon.
-5. Select **Apply Color** to write the icon and Windows folder metadata.
-6. If File Explorer does not refresh immediately, press **F5**.
-7. Use **Restore Folder** to remove the customization files handled by the current implementation.
-
-<a id="project-structure"></a>
-## 🗂️ Project Structure
-
-The tree below reflects the current public [`main` branch](https://github.com/yeremyacuna/carpet-color/tree/main). Local development changes are pending reconciliation and are not included here.
-
-```text
-carpet-color/
-├── .env.example
-├── .gitignore
-├── assets/
-│   ├── base_folder.png
-│   ├── branding/
-│   │   ├── banners/
-│   │   │   ├── github-readme-banner.png
-│   │   │   ├── github-release-banner.png
-│   │   │   └── github-social-preview.png
-│   │   ├── icons/
-│   │   │   ├── app-icon-dark.png
-│   │   │   ├── app-icon-light.png
-│   │   │   ├── app-icon-outline.png
-│   │   │   └── color-fold-app.ico
-│   │   ├── logos/
-│   │   │   ├── color-fold-symbol.png
-│   │   │   ├── lockup-horizontal-dark.png
-│   │   │   ├── lockup-horizontal-light.png
-│   │   │   ├── lockup-vertical.png
-│   │   │   ├── wordmark-dark.png
-│   │   │   └── wordmark-light.png
-│   │   ├── palette/
-│   │   │   ├── color-palette.png
-│   │   │   ├── colors.css
-│   │   │   └── colors.json
-│   │   └── typography/
-│   │       ├── README.md
-│   │       └── typography-board.png
-│   ├── logo.ico
-│   └── previews/
-│       ├── desktop-dark-concept.png
-│       ├── desktop-light-concept.png
-│       └── mobile-exploration-concept.png
-├── LICENSE
-├── README.md
-├── requirements.txt
-└── src/
-    ├── __init__.py
-    ├── core/
-    │   ├── __init__.py
-    │   ├── folder_manager.py
-    │   └── icon_generator.py
-    ├── main.py
-    └── ui/
-        ├── __init__.py
-        └── main_window.py
+```powershell
+.\scripts\build-windows.ps1 -Python .\.venv\Scripts\python.exe
 ```
 
-- `assets/base_folder.png`: source image for generated folder icons.
-- `assets/branding/`: Color Fold logo, icon, banners, palette and typography assets.
-- `assets/previews/`: desktop and mobile design concepts, not runtime screenshots.
-- `assets/logo.ico` and `.env.example`: empty legacy placeholders. The new branded application icon, `assets/branding/icons/color-fold-app.ico`, is not yet wired into the public runtime.
+The script creates a new directory under `dist`. The executable is in its `dist` subdirectory. Pass `-OutputRoot` to choose a new output directory and `-SourceDateEpoch` to set the build timestamp explicitly. With a Git checkout the default timestamp comes from its current commit.
 
-<a id="safety-and-current-limitations"></a>
-## 🔒 Safety and Current Limitations
+## Using the app
 
-> **Important:** use disposable test folders only until the restoration behavior has been made safe and independently validated. Do not use the current implementation on personal, system, shared, or production folders.
+1. Browse to a directory or drag one folder into the target area.
+2. Pick a palette swatch or type a value such as `#3B82F6`. Review the preview.
+3. Select **Apply Color**. If Explorer is already open and still shows a cached icon, press **F5** in that Explorer window.
+4. Select **Restore Folder** to return to the icon configuration that preceded Carpet Color's changes.
 
-The public implementation currently has the following limitations:
+## Project structure
 
-- Applying a color writes to the selected folder's `desktop.ini`. If a `desktop.ini` already exists, the current code overwrites it; it does not back up or preserve the previous contents.
-- The restore operation deletes `desktop.ini` and `.carpet-color.ico` from the selected folder. It does not distinguish an application-created `desktop.ini` from a pre-existing one.
-- Applying a color sets the folder's read-only attribute. Restoration clears that attribute instead of restoring its previous state.
-- Unicode paths, permission edge cases, and the full apply/restore lifecycle still require independent validation on Windows 11.
+```text
+assets/
+  branding/            Color Fold app icon, wordmarks, banners, palette and typography
+  icons/               Legacy folder references kept for comparison
+  previews/            Design concepts and verified Windows application captures
+scripts/
+  build-windows.ps1    PyInstaller recipe for the standalone EXE
+src/
+  main.py              Desktop entry point
+  core/                Native folder icon rendering, transactions and preferences
+  ui/                  Color Fold desktop interface
+tests/
+  test_windows_workflow.py
+requirements.txt
+```
 
-These behaviors must be addressed or explicitly accepted before recommending the application for use on non-test folders.
+## Safety and current limitations
 
-<a id="distribution"></a>
-## 📦 Distribution
+- The app requires write access to the selected directory. It preserves unrelated files and does not change Windows policies.
+- A customization from an older version without a recovery journal is treated as pre-existing. Applying and then restoring returns to that customization.
+- The review build was verified on Windows 11 build 26200 x64. Windows 10 compatibility remains unverified.
+- Review builds are unsigned. The project release status is tracked on GitHub.
 
-No official Windows executable or ZIP package is currently published. PyInstaller is listed in the project dependencies, but a reproducible packaging workflow and a Windows 11 release build have not yet been verified.
+### Run the Windows tests
 
-When a release is ready, downloads will be published on [GitHub Releases](https://github.com/yeremyacuna/carpet-color/releases).
+Set `CARPET_COLOR_TEST_ROOT` to a new directory for disposable fixtures. The tests create unique children and preserve the QA directory for inspection.
 
-<a id="license"></a>
-## 📄 License
+```powershell
+$qa = Join-Path $env:USERPROFILE ("Downloads\Carpet Color QA " + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $qa
+$env:CARPET_COLOR_TEST_ROOT = $qa
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
-Carpet Color is distributed under the **GNU General Public License v3.0**. See the [LICENSE](https://github.com/yeremyacuna/carpet-color/blob/main/LICENSE) file for the complete license text.
+## License
 
----
-
-<div align="center">
-
-**Carpet Color** · A small utility for a more personal Windows desktop.
-
-Made by [@yeremyacuna](https://github.com/yeremyacuna)
-
-</div>
-
+Carpet Color is distributed under the [GNU General Public License v3.0](LICENSE).
