@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/branding/logos/color-fold-symbol.png" width="156" alt="Carpet Color — Color Fold logo" />
+<img src="assets/branding/banners/github-readme-banner.png" width="100%" alt="Carpet Color — Make every folder yours." />
 
 # Carpet Color
 
@@ -75,6 +75,8 @@ Choose a folder, select one of the preset colors or enter a custom HEX value, pr
   <img src="assets/branding/icons/app-icon-outline.png" width="100" alt="Outline app icon" />
   <p><em>Color Fold · application icon variants</em></p>
 </div>
+
+Explore the [Color Fold brand assets](assets/branding/) and the [brand palette](assets/branding/palette/colors.json).
 
 Application screenshots are not published in the repository yet. Verified Windows 11 screenshots will be added after the current local build has been reviewed and captured.
 
