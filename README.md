@@ -78,6 +78,15 @@ Choose a folder, select one of the preset colors or enter a custom HEX value, pr
 
 Explore the [Color Fold brand assets](assets/branding/) and the [brand palette](assets/branding/palette/colors.json).
 
+<details>
+<summary>Color palette and typography</summary>
+
+<img src="assets/branding/palette/color-palette.png" width="100%" alt="Color Fold palette — exact color values are also provided in JSON and CSS" />
+
+<img src="assets/branding/typography/typography-board.png" width="100%" alt="Color Fold typography — Inter and Segoe UI Variable" />
+
+</details>
+
 ### Desktop design concept
 
 <div align="center">
@@ -252,17 +261,45 @@ If you prefer not to activate the environment, run the interpreter directly:
 <a id="project-structure"></a>
 ## 🗂️ Project Structure
 
-The tree below reflects the files currently visible on the public [`main` branch](https://github.com/yeremyacuna/carpet-color/tree/main), inspected at commit [`d5fcb63`](https://github.com/yeremyacuna/carpet-color/commit/d5fcb6323f3e3b8699cb7ee5d592341e9cb4e3b0). It is a snapshot of the remote repository, not a verified inventory of the newer local working copy.
+The tree below reflects the current public [`main` branch](https://github.com/yeremyacuna/carpet-color/tree/main). Local development changes are pending reconciliation and are not included here.
 
 ```text
 carpet-color/
 ├── .env.example
 ├── .gitignore
-├── LICENSE
-├── README.md
 ├── assets/
 │   ├── base_folder.png
-│   └── logo.ico
+│   ├── branding/
+│   │   ├── banners/
+│   │   │   ├── github-readme-banner.png
+│   │   │   ├── github-release-banner.png
+│   │   │   └── github-social-preview.png
+│   │   ├── icons/
+│   │   │   ├── app-icon-dark.png
+│   │   │   ├── app-icon-light.png
+│   │   │   ├── app-icon-outline.png
+│   │   │   └── color-fold-app.ico
+│   │   ├── logos/
+│   │   │   ├── color-fold-symbol.png
+│   │   │   ├── lockup-horizontal-dark.png
+│   │   │   ├── lockup-horizontal-light.png
+│   │   │   ├── lockup-vertical.png
+│   │   │   ├── wordmark-dark.png
+│   │   │   └── wordmark-light.png
+│   │   ├── palette/
+│   │   │   ├── color-palette.png
+│   │   │   ├── colors.css
+│   │   │   └── colors.json
+│   │   └── typography/
+│   │       ├── README.md
+│   │       └── typography-board.png
+│   ├── logo.ico
+│   └── previews/
+│       ├── desktop-dark-concept.png
+│       ├── desktop-light-concept.png
+│       └── mobile-exploration-concept.png
+├── LICENSE
+├── README.md
 ├── requirements.txt
 └── src/
     ├── __init__.py
@@ -276,11 +313,10 @@ carpet-color/
         └── main_window.py
 ```
 
-**Remote inventory notes:**
-
-- `.env.example` and `assets/logo.ico` are present in the public tree, but both are currently empty (0 bytes). They are listed for inventory accuracy; neither should be treated as a usable configuration template or application logo.
-- Yeremy and Tria have reported that the local working copy is one commit ahead of remote `main` and contains four modified files. The paths and contents of those local changes have not been independently inspected for this correction, so they are intentionally excluded from the tree above.
-- This remote tree must not be treated as the definitive structure of the current local working copy.
+- `assets/base_folder.png`: source image for generated folder icons.
+- `assets/branding/`: Color Fold logo, icon, banners, palette and typography assets.
+- `assets/previews/`: desktop and mobile design concepts, not runtime screenshots.
+- `assets/logo.ico` and `.env.example`: empty legacy placeholders. The new branded application icon, `assets/branding/icons/color-fold-app.ico`, is not yet wired into the public runtime.
 
 <a id="safety-and-current-limitations"></a>
 ## 🔒 Safety and Current Limitations
