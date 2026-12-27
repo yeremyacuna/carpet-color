@@ -85,6 +85,18 @@ Explore the [Color Fold brand assets](assets/branding/) and the [brand palette](
   <p><em>Light theme · design concept, not a screenshot of the running application.</em></p>
 </div>
 
+<div align="center">
+  <img src="assets/previews/desktop-dark-concept.png" width="100%" alt="Carpet Color desktop dark theme — design concept, not a screenshot" />
+  <p><em>Dark theme · design concept, not a screenshot.</em></p>
+</div>
+
+<details>
+<summary>Mobile exploration (concept only — not a functional mobile app)</summary>
+
+<img src="assets/previews/mobile-exploration-concept.png" width="100%" alt="Mobile exploration — conceptual design only" />
+
+</details>
+
 Application screenshots are not published in the repository yet. Verified Windows 11 screenshots will be added after the current local build has been reviewed and captured.
 
 `assets/base_folder.png` is the source image used to generate folder icons; it is not an application screenshot or the product logo.
