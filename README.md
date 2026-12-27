@@ -29,7 +29,6 @@ A Windows 11 desktop app for recoloring the standard File Explorer folder icon.
 - [Overview](#overview)
 - [Features](#features)
 - [Preview](#preview)
-- [How It Works](#how-it-works)
 - [Tech Stack](#tech-stack)
 - [Getting Started](#getting-started)
 - [Using the App](#using-the-app)
@@ -64,9 +63,13 @@ The app keeps the Windows folder silhouette and transparency at Explorer icon si
 
 ### Windows 11 desktop app
 
-| Light theme | Dark theme |
-| --- | --- |
-| <img src="assets/previews/carpet-color-light.png" width="100%" alt="Carpet Color on Windows 11 in the light theme" /> | <img src="assets/previews/carpet-color-dark.png" width="100%" alt="Carpet Color on Windows 11 in the dark theme" /> |
+#### Light theme
+
+<img src="assets/previews/carpet-color-light.png" width="100%" alt="Carpet Color on Windows 11 in the light theme" />
+
+#### Dark theme
+
+<img src="assets/previews/carpet-color-dark.png" width="100%" alt="Carpet Color on Windows 11 in the dark theme" />
 
 ### Color Fold identity
 
@@ -117,29 +120,6 @@ These mockups document the visual direction for the Windows desktop interface.
 This exploration is included as a design reference. Carpet Color runs on Windows desktop.
 
 </details>
-
-<a id="how-it-works"></a>
-## 🏗️ How It Works
-
-| Layer | Implementation | Responsibility |
-| --- | --- | --- |
-| Desktop interface | `src/ui/main_window.py` | Folder selection, Color Fold controls, live preview, themes, and UI scaling |
-| Icon generation | `src/core/icon_generator.py` | Read the Windows shell folder resource and render a 15-size ICO from 16 to 256 pixels |
-| Folder integration | `src/core/folder_manager.py` and `src/core/windows_files.py` | Apply and restore folder metadata, verify ownership, protect Windows file attributes, and notify Explorer |
-| Local preferences | `src/core/app_state.py` | Store settings, recent colors, and optional folder history |
-
-```text
-Folder selection and color preview
-       ↓
-Native Windows folder artwork → recolored ICO
-       ↓
-Owned per-folder journal → desktop.ini and folder attributes
-       ↓
-File Explorer refresh
-```
-
-The generated ICO lives in a hidden `.carpet-color-state` directory in the selected folder. Restoration returns the earlier `desktop.ini` settings and the original read-only flag while preserving unrelated folder attributes.
-
 
 <a id="tech-stack"></a>
 ## 🛠️ Tech Stack
