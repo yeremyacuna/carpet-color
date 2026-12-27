@@ -245,7 +245,7 @@ To run with the virtual environment’s interpreter directly, use the following 
 #### Build locally
 
 ```powershell
-.\scriptsuild-windows.ps1 -Python .\.venv\Scripts\python.exe
+.\scripts\build-windows.ps1 -Python .\.venv\Scripts\python.exe
 ```
 
 The script creates a new build directory under `dist\`. The executable is in that build directory’s `dist\` subdirectory.
