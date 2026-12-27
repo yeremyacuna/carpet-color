@@ -119,19 +119,19 @@ The generated icon is stored in the selected folder as `.carpet-color.ico`. Wind
 <td align="center"><img alt="Git" src="https://img.shields.io/badge/Git-F05032?style=for-the-badge&amp;logo=git&amp;logoColor=white" /></td>
 </tr>
 <tr>
-<td align="center"><img alt="CustomTkinter 6.0.0" src="https://img.shields.io/badge/CustomTkinter-6.0.0-2B7A78?style=for-the-badge" /></td>
+<td align="center"><img alt="Lucide app-window functional icon for CustomTkinter" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/app-window.svg" width="20" height="20" />&nbsp; **CustomTkinter** <code>6.0.0</code></td>
 <td align="center"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&amp;logo=github&amp;logoColor=white" /></td>
 </tr>
 <tr>
-<td align="center"><img alt="Pillow 11.3.0" src="https://img.shields.io/badge/Pillow-11.3.0-3776AB?style=for-the-badge" /></td>
-<td align="center"><img alt="PyInstaller 6.22.1" src="https://img.shields.io/badge/PyInstaller-6.22.1-4B5563?style=for-the-badge&amp;logo=python&amp;logoColor=white" /></td>
+<td align="center"><img alt="Lucide image functional icon for Pillow" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/image.svg" width="20" height="20" />&nbsp; **Pillow** <code>11.3.0</code></td>
+<td align="center"><img alt="Lucide package functional icon for PyInstaller" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/package.svg" width="20" height="20" />&nbsp; **PyInstaller** <code>6.22.1</code></td>
 </tr>
 <tr>
-<td align="center"><img alt="tkinterdnd2 0.4.3" src="https://img.shields.io/badge/tkinterdnd2-0.4.3-64748B?style=for-the-badge" /></td>
+<td align="center"><img alt="Lucide file-input functional icon for tkinterdnd2 drag and drop" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/file-input.svg" width="20" height="20" />&nbsp; **tkinterdnd2** <code>0.4.3</code></td>
 <td align="center"></td>
 </tr>
 <tr>
-<td align="center"><img alt="Windows 11 and File Explorer" src="https://img.shields.io/badge/Windows_11_%2F_File_Explorer-desktop%20integration-0078D4?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" /></td>
+<td align="center"><img alt="Lucide folder-open functional icon for Windows 11 and File Explorer integration" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/folder-open.svg" width="20" height="20" />&nbsp; **Windows 11 / File Explorer**</td>
 <td align="center"></td>
 </tr>
 </tbody>
@@ -142,6 +142,8 @@ The generated icon is stored in the selected folder as `.carpet-color.ico`. Wind
 **Application:** Python 3.10+ is the runtime. CustomTkinter 6.0.0 provides the desktop interface, Pillow 11.3.0 handles image processing and multi-resolution ICO generation, and tkinterdnd2 0.4.3 provides optional drag-and-drop support. Windows 11 and File Explorer are the target environment; folder customization uses the `desktop.ini` mechanism and the Windows `attrib` command.
 
 **Development tooling:** Git and GitHub are used for source control and repository hosting. PyInstaller 6.22.1 is declared in `requirements.txt`, and the source includes bundle-aware resource-path handling. However, an executable build and release package have not been verified or published.
+
+**Icon note:** the five functional pictograms are Lucide icons pinned to [commit d12716834ef2abe45c351e72f023ab69b6738fe2](https://github.com/lucide-icons/lucide/tree/d12716834ef2abe45c351e72f023ab69b6738fe2/icons). They indicate each technology's role and are not presented as official logos of the named libraries or Windows.
 
 <a id="getting-started"></a>
 ## 🚀 Getting Started
