@@ -9,20 +9,22 @@ import re
 import stat
 import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
 from src.core.icon_generator import FolderIconGenerator
+from src.core.windows_files import (
+    ARCHIVE, GENERIC_READ, GENERIC_WRITE, HIDDEN, READONLY, SHARE_READ, SHARE_WRITE, SYSTEM, WRITE_ATTRIBUTES,
+    checked_handle, identity, rename_owned, set_handle_attrs, unlink_owned as _unlink_owned, validate,
+)
 
 
 STATE_DIR = ".carpet-color-state"
-STATE_FORMAT = "Carpet Color folder state v1"
+STATE_FORMAT = "Carpet Color folder state v2"
 INI = "desktop.ini"
 MAX_INI_BYTES = 1024 * 1024
-READONLY, HIDDEN, SYSTEM = 1, 2, 4
-SETTABLE = READONLY | HIDDEN | SYSTEM | 32 | 128 | 256 | 4096 | 8192
 ICON_NAME = re.compile(r"icon-[0-9a-f]{32}\.ico")
 SHELL_SECTION = re.compile(r"^\s*\[\.ShellClassInfo\]\s*$", re.IGNORECASE)
 ICON_KEY = re.compile(r"^\s*(?:IconResource|IconFile|IconIndex)\s*=", re.IGNORECASE)
@@ -55,7 +57,10 @@ class FolderManager:
         action = "restore the folder" if restoring else "apply the icon"
         try:
             folder = FolderManager._validate_folder(folder_path)
-            with _folder_lock(folder):
+            with _folder_lock(folder), ExitStack() as guards:
+                for element in (*reversed(folder.parents), folder):
+                    if element != Path(element.anchor):
+                        guards.enter_context(checked_handle(element, share=SHARE_READ | SHARE_WRITE, directory=True))
                 icon_path, changed = _change_folder(folder, render)
             if changed:
                 _notify_explorer(folder)
@@ -70,11 +75,31 @@ class FolderManager:
     def _validate_folder(folder_path: str) -> Path:
         if not folder_path.strip():
             raise ValueError("Select a folder first.")
-        target = Path(folder_path).expanduser()
-        info = target.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError("Select a regular Windows folder.")
-        return target.resolve(strict=True)
+        target = Path(os.path.abspath(Path(folder_path).expanduser()))
+        _reject_protected(target)
+        for element in (*reversed(target.parents), target):
+            if element != Path(element.anchor):
+                validate(element.lstat(), element, directory=True)
+        resolved = target.resolve(strict=True)
+        _reject_protected(resolved)
+        return resolved
+
+
+def _reject_protected(target):
+    root = Path(target.anchor)
+    if target == root or str(target).casefold().startswith(("\\\\.\\", "\\\\?\\globalroot\\")):
+        raise ValueError("Select a folder below the volume root.")
+    fixed_names = ("Windows", "Program Files", "Program Files (x86)", "ProgramData",
+                   "System Volume Information", "$Recycle.Bin", "Recovery", "Boot", "EFI",
+                   "WindowsApps", "WpSystem", "MSOCache", "Config.Msi", "Windows.old", "PerfLogs",
+                   "Users/Default", "Users/Default User", "Users/All Users")
+    protected = [root / name for name in fixed_names]
+    for variable in ("SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"):
+        path = os.environ.get(variable)
+        if path and Path(path).is_absolute():
+            protected.append(Path(path))
+    if any(target.is_relative_to(path) for path in protected):
+        raise ValueError("Windows system folders and their descendants are protected.")
 
 
 @contextmanager
@@ -106,161 +131,273 @@ def _folder_lock(folder):
 
 def _change_folder(folder, render):
     journal = folder / STATE_DIR
+    manifest = journal / "state.json"
+    created = False
+    try:
+        journal_id = identity(validate(journal.lstat(), journal, directory=True))
+    except FileNotFoundError:
+        if render is None:
+            return None, False
+        journal.mkdir()
+        journal_id = identity(validate(journal.lstat(), journal, directory=True))
+        created = True
+
+    try:
+        with checked_handle(journal, journal_id, share=SHARE_READ | SHARE_WRITE, directory=True):
+            result, inactive = _change_managed(folder, journal, journal_id, render, created)
+    except (OSError, ValueError, RuntimeError):
+        if created:
+            _dispose_if_empty(journal, journal_id)
+        raise
+    if inactive:
+        _dispose_if_empty(journal, journal_id)
+    return result
+
+
+def _change_managed(folder, journal, journal_id, render, created):
     ini = folder / INI
     manifest = journal / "state.json"
     pending_path = journal / "pending.json"
+    if created:
+        _set_attrs(journal, _attrs(journal) | HIDDEN)
+        previous = {"format": STATE_FORMAT, "journal": journal_id, "revision": "", "active": None,
+                    "original": _snapshot(ini), "folder_attrs": _attrs(folder)}
+        _write_json(manifest, previous, expected=None)
+        manifest_snapshot = _snapshot(manifest)
+    else:
+        previous, manifest_snapshot = _load_state(manifest, journal_id)
+        _recover(folder, journal, previous, pending_path)
 
     before = _snapshot(ini)
     initial_attrs = _attrs(folder)
-    if journal.exists() or journal.is_symlink():
-        if not journal.is_dir() or _attrs(journal) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise OSError("The reserved Carpet Color path belongs to another file or folder.")
-        previous = _load_state(manifest)
-        _recover(folder, journal, previous, pending_path)
-        before = _snapshot(ini)
-        initial_attrs = _attrs(folder)
-        previous = _load_state(manifest)
-        if previous["active"] and _content(before) != _content(previous["installed"]):
-            raise OSError("desktop.ini was changed outside Carpet Color. Its current settings were preserved.")
-    else:
-        if render is None:
-            return None, False
-        previous = {"format": STATE_FORMAT, "revision": "", "active": None,
-                    "original": before, "folder_attrs": initial_attrs}
-        journal.mkdir()
-        try:
-            _set_attrs(journal, _attrs(journal) | HIDDEN)
-            _write_json(manifest, previous)
-        except OSError:
-            journal.rmdir()
-            raise
-
+    if previous["active"]:
+        _check_snapshot(ini, before, previous["installed"])
+        _check_icon(journal, previous["active"])
     if render is None and not previous["active"]:
-        _dispose_if_empty(journal, manifest)
-        return None, False
+        return (None, False), True
 
     revision = uuid.uuid4().hex
-    icon_name = f"icon-{revision}.ico" if render is not None else None
-    icon_path = journal / icon_name if icon_name else None
-    pending = {
-        "format": STATE_FORMAT, "revision": revision, "before": before,
-        "folder_attrs": initial_attrs, "new_icon": icon_name, "old_icon": previous["active"],
-    }
-    _write_json(pending_path, pending)
+    icon_path = journal / f"icon-{revision}.ico" if render is not None else None
+    transfer = journal / f"ini-{revision}.tmp"
+    pending = {"format": STATE_FORMAT, "journal": journal_id, "revision": revision,
+               "before": before, "folder_attrs": initial_attrs, "new_icon": None, "old_icon": previous["active"]}
+    _write_json(pending_path, pending, expected=None)
     try:
         if render is None:
             desired = previous["original"]
-            # Restore only the flag owned by the app and preserve unrelated current flags.
             desired_attrs = (initial_attrs & ~READONLY) | (previous["folder_attrs"] & READONLY)
+            mode = "edit" if desired is not None else "remove"
         else:
-            render(icon_path)
-            _set_attrs(icon_path, _attrs(icon_path) | HIDDEN | SYSTEM)
-            resource = f".\\{STATE_DIR}\\{icon_name},0"
-            overlay = _overlay(before, resource)
+            with icon_path.open("xb"):
+                pass
+            icon_id = identity(validate(icon_path.lstat(), icon_path))
+            pending["new_icon"] = {"name": icon_path.name, "id": icon_id}
+            _update_pending(pending_path, pending)
+            with checked_handle(icon_path, icon_id, share=SHARE_READ | SHARE_WRITE):
+                render(icon_path)
+            _set_attrs(icon_path, _attrs(icon_path) | HIDDEN | SYSTEM, expected=icon_id)
+            overlay = _overlay(before, f".\\{STATE_DIR}\\{icon_path.name},0")
             if len(overlay) > MAX_INI_BYTES:
                 raise OSError("The new desktop.ini would be too large to customize safely.")
-            desired = {
-                "bytes": _encode(overlay),
-                "attrs": (_flags(before) | HIDDEN | SYSTEM) & ~READONLY,
-            }
+            desired = {"bytes": _encode(overlay), "attrs": (_flags(before) | HIDDEN | SYSTEM) & ~(READONLY | 128)}
             desired_attrs = initial_attrs | READONLY
-        if _content(_snapshot(ini)) != _content(before):
-            raise OSError("desktop.ini changed during the operation. Its current contents were preserved.")
-        pending["after"] = desired
-        _write_json(pending_path, pending)
-        _restore_ini(ini, desired)
-        _set_attrs(folder, desired_attrs)
-        current = dict(previous, revision=revision, active=icon_name, installed=desired)
-        _write_json(manifest, current)
+            mode = "edit" if before is not None else "create"
+
+        _check_snapshot(ini, _snapshot(ini), before)
+        if _attrs(folder) != initial_attrs:
+            raise OSError("Folder attributes changed during the operation. The current attributes were preserved.")
+        if mode == "create":
+            with transfer.open("xb") as stream:
+                stream.write(_content(desired))
+                stream.flush()
+                os.fsync(stream.fileno())
+            transfer_id = identity(validate(transfer.lstat(), transfer))
+            pending["transfer"] = transfer_id
+            _update_pending(pending_path, pending)
+            _set_attrs(transfer, desired["attrs"] | ARCHIVE, expected=transfer_id)
+            desired = _snapshot(transfer)
+
+        pending.update(after=desired, mode=mode, readonly=bool(desired_attrs & READONLY))
+        _update_pending(pending_path, pending)
+        if mode == "create":
+            rename_owned(transfer, ini, pending["transfer"])
+        elif mode == "remove":
+            rename_owned(ini, transfer, before["id"])
+        else:
+            _restore_ini(ini, desired, before)
+        old_readonly = bool(initial_attrs & READONLY)
+        _set_folder_readonly(folder, old_readonly, pending["readonly"])
+        if old_readonly != pending["readonly"]:
+            pending["folder_changed"] = True
+            try:
+                _update_pending(pending_path, pending)
+            except OSError:
+                _set_folder_readonly(folder, pending["readonly"], old_readonly)
+                raise
+        current = dict(previous, revision=revision, active=pending["new_icon"], installed=_snapshot(ini),
+                       retired=previous["active"], removed_ini=before["id"] if mode == "remove" else None)
+        _write_json(manifest, current, expected=manifest_snapshot)
     except (OSError, ValueError, RuntimeError) as exc:
         try:
             _recover(folder, journal, previous, pending_path)
-            if not previous["active"]:
-                _dispose_if_empty(journal, manifest)
         except (OSError, ValueError) as rollback_error:
             raise OSError(f"{exc} Automatic recovery is pending: {rollback_error}") from exc
         raise
 
-    # A cleanup failure leaves the committed journal available for the next operation.
     try:
         _recover(folder, journal, current, pending_path)
-        if render is None:
-            _dispose_if_empty(journal, manifest)
     except OSError:
+        pass  # Keep the committed journal for a later cleanup attempt.
+    return (icon_path, True), not current["active"]
+
+
+def _check_icon(journal, record):
+    path = journal / record["name"]
+    try:
+        validate(path.lstat(), path, record["id"])
+    except FileNotFoundError:
         pass
-    return icon_path, True
+
+
+def _update_pending(path, data):
+    current, snapshot = _load_state(path, data["journal"], pending=True)
+    if current["revision"] != data["revision"]:
+        raise OSError("The transaction journal changed outside Carpet Color.")
+    _write_json(path, data, expected=snapshot)
 
 
 def _recover(folder, journal, state, pending_path):
-    if not pending_path.exists():
+    if _snapshot(pending_path) is None:
         return
-    pending = _load_state(pending_path, pending=True)
+    pending, pending_snapshot = _load_state(pending_path, state["journal"], pending=True)
     committed = pending["revision"] == state["revision"]
+    before = pending["before"]
+    if committed:
+        removed_ini = before["id"] if pending.get("mode") == "remove" else None
+        if (pending["old_icon"] != state.get("retired") or pending["new_icon"] != state["active"]
+                or removed_ini != state.get("removed_ini")):
+            raise OSError("The committed recovery journal no longer matches Carpet Color's records.")
+    elif pending["old_icon"] != state["active"]:
+        raise OSError("The recovery journal no longer matches Carpet Color's records.")
+    ini = folder / INI
+    transfer = journal / f"ini-{pending['revision']}.tmp"
     if not committed and "after" in pending:
-        current = _snapshot(folder / INI)
-        expected = (_content(pending["before"]), _content(pending["after"]))
-        if _content(current) not in expected:
-            raise OSError("desktop.ini changed during recovery. Its current contents were preserved.")
-        _restore_ini(folder / INI, pending["before"])
-        _set_attrs(folder, pending["folder_attrs"])
+        current = _snapshot(ini)
+        after = pending["after"]
+        if not _same_snapshot(current, before):
+            candidate = dict(after, id=before["id"]) if pending["mode"] == "edit" else after
+            _check_snapshot(ini, current, candidate)
+            if pending["mode"] == "edit":
+                _restore_ini(ini, before, current)
+            elif pending["mode"] == "create":
+                _unlink_owned(ini, after["id"])
+            else:
+                _check_snapshot(transfer, _snapshot(transfer), before)
+                rename_owned(transfer, ini, before["id"])
+        old_flag = bool(pending["folder_attrs"] & READONLY)
+        if pending.get("folder_changed") and bool(_attrs(folder) & READONLY) == pending["readonly"]:
+            _set_folder_readonly(folder, pending["readonly"], old_flag)
+    if committed and pending.get("mode") == "remove":
+        _unlink_owned(transfer, before["id"])
+    if pending.get("transfer"):
+        _unlink_owned(transfer, pending["transfer"])
     stale = pending["old_icon"] if committed else pending["new_icon"]
     if stale:
-        _unlink_owned(journal / stale)
-    _unlink_owned(pending_path)
+        _unlink_owned(journal / stale["name"], stale["id"])
+    _unlink_owned(pending_path, pending_snapshot["id"])
 
 
-def _dispose_if_empty(journal, manifest):
-    if set(journal.iterdir()) == {manifest}:
-        state = _load_state(manifest)
-        _unlink_owned(manifest)
-        try:
-            journal.rmdir()
-        except OSError:
-            _write_json(manifest, state)
-            raise
+def _dispose_if_empty(journal, journal_id):
+    manifest = journal / "state.json"
+    try:
+        with checked_handle(journal, journal_id, share=SHARE_READ | SHARE_WRITE, directory=True):
+            entries = set(journal.iterdir())
+            if entries == {manifest}:
+                state, manifest_snapshot = _load_state(manifest, journal_id)
+                if state["active"]:
+                    return
+                _unlink_owned(manifest, manifest_snapshot["id"])
+            elif entries:
+                return
+        _unlink_owned(journal, journal_id, directory=True)
+    except (OSError, ValueError):
+        # Preserve a collision or any files left for recovery.
+        return
 
 
-def _load_state(path, *, pending=False):
+def _valid_id(value):
+    return isinstance(value, list) and len(value) == 2 and all(type(item) is int and item >= 0 for item in value) and value[1] > 0
+
+
+def _load_state(path, journal_id, *, pending=False):
     try:
         snapshot = _snapshot(path)
         state = json.loads(_content(snapshot))
-        if state["format"] != STATE_FORMAT or not isinstance(state["revision"], str):
+        revision = state["revision"]
+        if state["format"] != STATE_FORMAT or state["journal"] != journal_id:
+            raise ValueError
+        if not (not pending and revision == "" or re.fullmatch(r"[0-9a-f]{32}", revision)):
             raise ValueError
         icon_fields = ("new_icon", "old_icon") if pending else ("active",)
         for field in icon_fields:
             value = state[field]
-            if value is not None and not ICON_NAME.fullmatch(value):
+            if value is not None and (not ICON_NAME.fullmatch(value["name"]) or not _valid_id(value["id"])):
+                raise ValueError
+            if value is not None and field != "old_icon" and value["name"] != f"icon-{revision}.ico":
                 raise ValueError
         for field in (("before", "after") if pending else ("original", "installed")):
-            if field == "after" and field not in state:
-                continue
-            if field == "installed" and not state["active"]:
+            if (field == "after" and field not in state) or (field == "installed" and not state["active"]):
                 continue
             saved = state[field]
             if saved is not None:
                 _content(saved)
-                if type(saved["attrs"]) is not int:
+                if type(saved["attrs"]) is not int or ("id" in saved and not _valid_id(saved["id"])):
+                    raise ValueError
+                if field != "after" and not _valid_id(saved["id"]):
                     raise ValueError
         if type(state["folder_attrs"]) is not int:
             raise ValueError
-        return state
-    except (OSError, ValueError, TypeError, KeyError) as exc:
+        if pending and "transfer" in state and not _valid_id(state["transfer"]):
+            raise ValueError
+        if pending and "after" in state:
+            if state["mode"] not in ("edit", "create", "remove") or type(state["readonly"]) is not bool:
+                raise ValueError
+            if state["mode"] == "create" and state["after"]["id"] != state["transfer"]:
+                raise ValueError
+            if state["mode"] in ("edit", "remove") and state["before"] is None:
+                raise ValueError
+        return state, snapshot
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise OSError(f"Carpet Color could not safely read {path.name}. Existing files were preserved.") from exc
 
 
 def _snapshot(path):
     try:
-        info = path.lstat()
+        with checked_handle(path, access=GENERIC_READ) as descriptor:
+            with os.fdopen(os.dup(descriptor), "rb") as stream:
+                return _snapshot_stream(path, stream)
     except FileNotFoundError:
         return None
-    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-            or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
-        raise OSError(f"{path.name} must be a regular file without links.")
+
+
+def _snapshot_stream(path, stream):
+    info = os.fstat(stream.fileno())
     limit = MAX_INI_BYTES if path.name.lower() == INI else 4 * MAX_INI_BYTES
     if info.st_size > limit:
         raise OSError(f"{path.name} is too large to customize safely.")
-    return {"bytes": _encode(path.read_bytes()), "attrs": info.st_file_attributes,
+    return {"bytes": _encode(stream.read(limit + 1)), "attrs": info.st_file_attributes, "id": identity(info),
             "atime": info.st_atime_ns, "mtime": info.st_mtime_ns}
+
+
+def _same_snapshot(current, expected):
+    if current is None or expected is None:
+        return current is expected
+    return all(current[key] == expected[key] for key in ("id", "attrs", "bytes"))
+
+
+def _check_snapshot(path, current, expected):
+    if not _same_snapshot(current, expected):
+        raise OSError(f"{path.name} changed outside Carpet Color. The current file was preserved.")
 
 
 def _encode(data):
@@ -305,82 +442,94 @@ def _overlay(snapshot, resource):
     return ("\r\n".join(output) + "\r\n").encode("utf-16")
 
 
-def _restore_ini(path, snapshot):
-    current = _snapshot(path)
-    if snapshot is None:
-        if current is not None:
-            _unlink_owned(path)
+def _restore_ini(path, snapshot, expected):
+    if _same_snapshot(expected, dict(snapshot, id=expected["id"])):
+        _check_snapshot(path, _snapshot(path), expected)
         return
-    if _content(snapshot) != _content(current):
-        _atomic_write(path, _content(snapshot))
-    if "mtime" in snapshot and (
-        current is None or _content(snapshot) != _content(current)
-        or snapshot["mtime"] != current["mtime"] or snapshot["atime"] != current["atime"]
-    ):
-        _set_attrs(path, _attrs(path) & ~READONLY)
-        os.utime(path, ns=(snapshot["atime"], snapshot["mtime"]))
-    _set_attrs(path, snapshot["attrs"])
+    file_id = expected["id"]
+    with checked_handle(path, file_id, access=WRITE_ATTRIBUTES, share=SHARE_READ | SHARE_WRITE) as guard:
+        _check_snapshot(path, _snapshot(path), expected)
+        writable = expected["attrs"] & ~READONLY
+        set_handle_attrs(guard, writable)
+        try:
+            with checked_handle(path, file_id, access=GENERIC_READ | GENERIC_WRITE | WRITE_ATTRIBUTES) as descriptor:
+                with os.fdopen(os.dup(descriptor), "r+b") as stream:
+                    current = _snapshot_stream(path, stream)
+                    adjusted = writable or 128
+                    _check_snapshot(path, current, dict(expected, attrs=adjusted))
+                    try:
+                        if expected["bytes"] == snapshot["bytes"]:
+                            set_handle_attrs(stream.fileno(), snapshot["attrs"], atime=snapshot.get("atime"),
+                                             mtime=snapshot.get("mtime"))
+                        else:
+                            _write_ini_bytes(stream, snapshot)
+                            if (os.fstat(descriptor).st_file_attributes ^ adjusted) & ~ARCHIVE:
+                                raise _IniAttributesChanged("desktop.ini attributes changed during the write.")
+                            set_handle_attrs(stream.fileno(), snapshot["attrs"], atime=snapshot.get("atime"),
+                                             mtime=snapshot.get("mtime"))
+                    except _IniAttributesChanged:
+                        _write_ini_bytes(stream, expected)
+                        raise
+                    except OSError:
+                        _write_ini_bytes(stream, expected)
+                        set_handle_attrs(stream.fileno(), expected["attrs"], atime=expected.get("atime"),
+                                         mtime=expected.get("mtime"))
+                        raise
+        except OSError:
+            current = os.fstat(guard).st_file_attributes
+            if current == (writable or 128):
+                set_handle_attrs(guard, expected["attrs"])
+            raise
 
 
-def _write_json(path, data):
-    _atomic_write(path, json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+class _IniAttributesChanged(OSError):
+    pass
 
 
-def _atomic_write(path, data):
-    fd, temporary = tempfile.mkstemp(prefix=".carpet-color-", dir=path.parent)
-    temp = Path(temporary)
-    prior = None
+def _write_ini_bytes(stream, snapshot):
+    stream.seek(0)
+    stream.write(_content(snapshot))
+    stream.truncate()
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
+def _write_json(path, data, *, expected):
+    fd, name = tempfile.mkstemp(prefix=".carpet-color-", dir=path.parent)
+    temp = Path(name)
+    temporary_id = identity(os.fstat(fd))
     try:
         with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
+            stream.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             stream.flush()
             os.fsync(stream.fileno())
-        if path.exists():
-            prior = _attrs(path)
-            _set_attrs(path, prior & ~(READONLY | HIDDEN | SYSTEM))
-        if prior is not None and path.name.lower() == INI:
-            # ReplaceFile preserves the original file's NTFS metadata and named streams.
-            replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
-            replace.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
-                                wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID)
-            replace.restype = wintypes.BOOL
-            if not replace(str(path), str(temp), None, 0, None, None):
-                raise ctypes.WinError(ctypes.get_last_error())
+        _check_snapshot(path, _snapshot(path), expected)
+        if expected is None:
+            rename_owned(temp, path, temporary_id)
         else:
             os.replace(temp, path)
-    except OSError:
-        if prior is not None and path.exists():
-            _set_attrs(path, prior)
-        raise
     finally:
-        temp.unlink(missing_ok=True)
-
-
-def _unlink_owned(path):
-    if path.exists():
-        prior = _attrs(path)
-        _set_attrs(path, prior & ~(READONLY | HIDDEN | SYSTEM))
-        try:
-            path.unlink()
-        except OSError:
-            _set_attrs(path, prior)
-            raise
+        _unlink_owned(temp, temporary_id)
 
 
 def _attrs(path):
     return path.lstat().st_file_attributes
 
 
-def _set_attrs(path, value):
-    actual = _attrs(path)
-    if (actual & SETTABLE) == (value & SETTABLE):
-        return
-    attrs = value & SETTABLE & ~128
-    setter = ctypes.WinDLL("kernel32", use_last_error=True).SetFileAttributesW
-    setter.argtypes = (wintypes.LPCWSTR, wintypes.DWORD)
-    setter.restype = wintypes.BOOL
-    if not setter(str(path), attrs or 128):
-        raise ctypes.WinError(ctypes.get_last_error())
+def _set_attrs(path, value, *, expected=None):
+    info = path.lstat()
+    with checked_handle(path, expected or identity(info), access=WRITE_ATTRIBUTES,
+                        share=SHARE_READ | SHARE_WRITE, directory=stat.S_ISDIR(info.st_mode)) as descriptor:
+        set_handle_attrs(descriptor, value)
+
+
+def _set_folder_readonly(folder, expected, desired):
+    with checked_handle(folder, access=WRITE_ATTRIBUTES, share=SHARE_READ | SHARE_WRITE,
+                        directory=True) as descriptor:
+        attrs = os.fstat(descriptor).st_file_attributes
+        if bool(attrs & READONLY) != expected:
+            raise OSError("The folder read-only flag changed outside Carpet Color.")
+        set_handle_attrs(descriptor, (attrs & ~READONLY) | (READONLY if desired else 0))
 
 
 def _notify_explorer(folder):

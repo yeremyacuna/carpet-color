@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import ctypes
 import os
+import stat
+import subprocess
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image, ImageChops
 
@@ -92,14 +94,14 @@ class WindowsTests(unittest.TestCase):
         original = b"[.ShellClassInfo]\r\nInfoTip=Fixture\r\n"
         self.ini.write_bytes(original)
         initial = fm._attrs(self.folder)
-        setter = fm._set_attrs
+        setter = fm._set_folder_readonly
 
-        def deny_folder_attrs(path, value):
-            if path == self.folder and value & fm.READONLY:
+        def deny_folder_attrs(path, before, after):
+            if path == self.folder and after:
                 raise PermissionError("Injected permission failure")
-            setter(path, value)
+            setter(path, before, after)
 
-        with patch.object(fm, "_set_attrs", side_effect=deny_folder_attrs):
+        with patch.object(fm, "_set_folder_readonly", side_effect=deny_folder_attrs):
             failure = fm.FolderManager.apply_color(str(self.folder), "#3B82F6")
         self.assertFalse(failure.success)
         self.assertIn("permission failure", failure.error)
@@ -112,10 +114,10 @@ class WindowsTests(unittest.TestCase):
         active = self.ini.read_bytes()
         writer = fm._write_json
 
-        def deny_commit(path, value):
+        def deny_commit(path, value, **kwargs):
             if path.name == "state.json":
                 raise PermissionError("Injected commit failure")
-            writer(path, value)
+            writer(path, value, **kwargs)
 
         with patch.object(fm, "_write_json", side_effect=deny_commit):
             for operation in (
@@ -133,7 +135,7 @@ class WindowsTests(unittest.TestCase):
     def test_interrupted_change_recovers_on_next_operation(self):
         first = self.apply()
 
-        def interrupted(_path, _data):
+        def interrupted(_path, _data, _expected):
             raise KeyboardInterrupt
 
         with patch.object(fm, "_restore_ini", side_effect=interrupted), self.assertRaises(KeyboardInterrupt):
@@ -215,6 +217,174 @@ class WindowsTests(unittest.TestCase):
         self.apply()
         self.restore()
         self.assertEqual(self.ini.read_bytes(), new)
+
+    def test_protected_roots_and_system_directories_are_validation_only(self):
+        system_root = Path(os.environ["SystemRoot"])
+        for target in (Path(system_root.anchor), system_root, system_root / "System32",
+                       Path(os.environ["ProgramFiles"]), Path(os.environ["ProgramData"])):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "volume root|protected"):
+                fm.FolderManager._validate_folder(str(target))
+        self.assertEqual(fm.FolderManager._validate_folder(str(self.folder)), self.folder)
+
+    def test_junction_target_ancestor_and_state_collision(self):
+        target = self.folder / "Plain target"
+        target.mkdir()
+        nested = target / "Nested"
+        nested.mkdir()
+        unrelated = target / "user.ini"
+        unrelated.write_bytes(b"untouched")
+        attrs = unrelated.stat().st_file_attributes
+        for junction in (self.folder / "Alias", self.folder / fm.STATE_DIR):
+            command = ["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(target)]
+            subprocess.run(command, check=True, capture_output=True)
+        for selected in (self.folder / "Alias", self.folder / "Alias" / "Nested", self.folder):
+            self.assertFalse(fm.FolderManager.apply_color(str(selected), "#3B82F6").success)
+        with self.assertRaises(OSError):
+            alias = self.folder / "Alias"
+            fm._unlink_owned(alias, fm.identity(alias.lstat()), directory=True)
+        self.assertTrue(alias.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        self.assertEqual(unrelated.read_bytes(), b"untouched")
+        self.assertEqual(unrelated.stat().st_file_attributes, attrs)
+        self.assertFalse((nested / fm.INI).exists())
+
+    def test_unlink_refuses_hardlinks_and_unrecorded_regular_files(self):
+        owned = self.folder / "owned.ico"
+        owned.write_bytes(b"owned fixture")
+        token = fm.identity(owned.lstat())
+        fm._set_attrs(owned, fm._attrs(owned) | fm.HIDDEN | fm.READONLY)
+        flags = fm._attrs(owned)
+        alias = self.folder / "other.ico"
+        os.link(owned, alias)
+        with self.assertRaises(OSError):
+            fm._unlink_owned(owned, token)
+        with self.assertRaises(OSError):
+            fm._unlink_owned(alias, None)
+        self.assertEqual(alias.read_bytes(), b"owned fixture")
+        self.assertEqual(fm._attrs(owned), flags)
+        self.assertEqual(fm._attrs(alias), flags)
+
+    def test_unlink_rejects_file_reparse_tag_before_native_delete(self):
+        from src.core import windows_files
+
+        path = self.folder / "reparse-file.ico"
+        path.write_bytes(b"fixture for the reparse guard")
+        info = path.lstat()
+        reparse = Mock(wraps=info)
+        reparse.st_mode = info.st_mode
+        reparse.st_file_attributes = info.st_file_attributes | stat.FILE_ATTRIBUTE_REPARSE_POINT
+        with patch.object(windows_files.os, "fstat", return_value=reparse), \
+             patch.object(windows_files, "_set_info") as delete:
+            with self.assertRaisesRegex(OSError, "without links"):
+                fm._unlink_owned(path, fm.identity(info))
+            delete.assert_not_called()
+        self.assertEqual(path.read_bytes(), b"fixture for the reparse guard")
+
+    def test_unlink_refuses_symlink_even_with_recorded_identity(self):
+        own = self.folder / "owned.ico"
+        own.write_bytes(b"owner")
+        original = self.folder / "kept.ico"
+        own.rename(original)
+        alias_target = self.folder / "unrelated.txt"
+        alias_target.write_bytes(b"not owned")
+        flags = fm._attrs(alias_target)
+        try:
+            own.symlink_to(alias_target)
+        except OSError as error:
+            if error.winerror == 1314:
+                self.skipTest("File symlink creation is restricted on this system.")
+            raise
+        with self.assertRaises(OSError):
+            fm._unlink_owned(own, fm.identity(own.lstat()))
+        self.assertTrue(own.is_symlink())
+        self.assertEqual(alias_target.read_bytes(), b"not owned")
+        self.assertEqual(fm._attrs(alias_target), flags)
+
+    def test_restore_preserves_replacement_icon_and_identical_replacement_ini(self):
+        icon = self.apply().icon_path
+        original_icon = icon.read_bytes()
+        icon.rename(self.folder / "original.ico")
+        icon.write_bytes(original_icon)
+        fm._set_attrs(icon, fm._attrs(icon) | fm.HIDDEN | fm.READONLY)
+        attrs = fm._attrs(icon)
+        result = fm.FolderManager.restore_folder(str(self.folder))
+        self.assertFalse(result.success)
+        self.assertEqual(icon.read_bytes(), original_icon)
+        self.assertEqual(fm._attrs(icon), attrs)
+        other = self.folder / "Other fixture"
+        other.mkdir()
+        self.folder = other
+        self.ini = other / fm.INI
+        self.apply()
+        data = self.ini.read_bytes()
+        flags = fm._attrs(self.ini)
+        self.ini.rename(other / "initial.ini")
+        self.ini.write_bytes(data)
+        fm._set_attrs(self.ini, flags)
+        self.assertFalse(fm.FolderManager.restore_folder(str(other)).success)
+        self.assertEqual((self.ini.read_bytes(), fm._attrs(self.ini)), (data, flags))
+
+    def test_external_attributes_during_render_are_preserved(self):
+        original = b"[.ShellClassInfo]\r\nInfoTip=fixture"
+        self.ini.write_bytes(original)
+        generate = FolderIconGenerator.generate
+
+        def render_and_set_attributes(*args, **kwargs):
+            result = generate(*args, **kwargs)
+            fm._set_attrs(self.ini, fm._attrs(self.ini) | fm.HIDDEN)
+            fm._set_attrs(self.folder, fm._attrs(self.folder) | fm.SYSTEM)
+            return result
+
+        with patch.object(FolderIconGenerator, "generate", side_effect=render_and_set_attributes):
+            result = fm.FolderManager.apply_color(str(self.folder), "#3B82F6")
+        self.assertFalse(result.success)
+        self.assertEqual(self.ini.read_bytes(), original)
+        self.assertTrue(fm._attrs(self.ini) & fm.HIDDEN)
+        self.assertTrue(fm._attrs(self.folder) & fm.SYSTEM)
+        self.assertFalse((self.folder / fm.STATE_DIR).exists())
+
+    def test_readonly_change_by_another_writer_is_not_rolled_back(self):
+        setter = fm._set_folder_readonly
+
+        def set_external_flag(folder, before, after):
+            fm._set_attrs(folder, fm._attrs(folder) | fm.READONLY | fm.SYSTEM)
+            setter(folder, before, after)
+
+        with patch.object(fm, "_set_folder_readonly", side_effect=set_external_flag):
+            result = fm.FolderManager.apply_color(str(self.folder), "#3B82F6")
+        self.assertFalse(result.success)
+        self.assertEqual(fm._attrs(self.folder) & (fm.READONLY | fm.SYSTEM), fm.READONLY | fm.SYSTEM)
+        self.assertFalse(self.ini.exists())
+        self.assertFalse((self.folder / fm.STATE_DIR).exists())
+
+    def test_attributes_changed_during_ini_write_are_preserved(self):
+        original = b"[.ShellClassInfo]\r\nInfoTip=fixture"
+        self.ini.write_bytes(original)
+        write = fm._write_ini_bytes
+        changed = False
+
+        def edit_attributes(stream, snapshot):
+            nonlocal changed
+            write(stream, snapshot)
+            if not changed:
+                changed = True
+                fm.set_handle_attrs(stream.fileno(), fm._attrs(self.ini) | fm.READONLY)
+
+        with patch.object(fm, "_write_ini_bytes", side_effect=edit_attributes):
+            result = fm.FolderManager.apply_color(str(self.folder), "#3B82F6")
+        self.assertFalse(result.success)
+        self.assertEqual(self.ini.read_bytes(), original)
+        self.assertTrue(fm._attrs(self.ini) & fm.READONLY)
+
+    def test_foreign_pending_file_is_left_intact(self):
+        active = self.apply()
+        pending = active.icon_path.with_name("pending.json")
+        pending.write_bytes(b'{"format":"unrelated record"}')
+        fm._set_attrs(pending, fm._attrs(pending) | fm.HIDDEN | fm.READONLY)
+        flags = fm._attrs(pending)
+        self.assertFalse(fm.FolderManager.restore_folder(str(self.folder)).success)
+        self.assertEqual(pending.read_bytes(), b'{"format":"unrelated record"}')
+        self.assertEqual(fm._attrs(pending), flags)
+        self.assertTrue(active.icon_path.is_file())
 
     def test_legacy_preferences(self):
         path = self.folder / "state-fixture.json"
