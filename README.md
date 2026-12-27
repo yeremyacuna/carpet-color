@@ -1,6 +1,8 @@
 <div align="center">
 
-# 📁 Carpet Color
+<img src="assets/branding/logos/color-fold-symbol.png" width="156" alt="Carpet Color — Color Fold logo" />
+
+# Carpet Color
 
 **Customize Windows 11 folder icons with colors that fit your workflow.**
 
@@ -60,6 +62,13 @@ Choose a folder, select one of the preset colors or enter a custom HEX value, pr
 
 <a id="preview"></a>
 ## 🖼️ Preview
+
+<div align="center">
+  <img src="assets/branding/icons/app-icon-light.png" width="100" alt="Light app icon" />
+  <img src="assets/branding/icons/app-icon-dark.png" width="100" alt="Dark app icon" />
+  <img src="assets/branding/icons/app-icon-outline.png" width="100" alt="Outline app icon" />
+  <p><em>Color Fold · application icon variants</em></p>
+</div>
 
 Application screenshots are not published in the repository yet. Verified Windows 11 screenshots will be added after the current local build has been reviewed and captured.
 
