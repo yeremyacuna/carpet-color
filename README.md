@@ -64,6 +64,12 @@ Choose a folder, select one of the preset colors or enter a custom HEX value, pr
 ## 🖼️ Preview
 
 <div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/logos/lockup-horizontal-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/logos/lockup-horizontal-light.png">
+    <img src="assets/branding/logos/lockup-horizontal-light.png" width="360" alt="Carpet Color brand wordmark" />
+  </picture>
+  <p></p>
   <img src="assets/branding/icons/app-icon-light.png" width="100" alt="Light app icon" />
   <img src="assets/branding/icons/app-icon-dark.png" width="100" alt="Dark app icon" />
   <img src="assets/branding/icons/app-icon-outline.png" width="100" alt="Outline app icon" />
