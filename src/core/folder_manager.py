@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import locale
+from shutil import copy2
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,6 +11,7 @@ from src.core.icon_generator import FolderIconGenerator, IconGenerationError, no
 
 
 ICON_FILE_NAME = ".carpet-color.ico"
+CUSTOM_ICON_FILE_NAME = ".carpet-color-custom.ico"
 
 
 @dataclass(frozen=True)
@@ -48,7 +51,39 @@ class FolderManager:
             return FolderColorResult(
                 success=False,
                 message="No se pudo aplicar el color a la carpeta.",
-                error=str(exc),
+                error=FolderManager._friendly_error(exc),
+            )
+
+    @staticmethod
+    def apply_custom_icon(folder_path: str, source_icon_path: str) -> FolderColorResult:
+        try:
+            target_dir = FolderManager._validate_folder(folder_path)
+            source_icon = Path(source_icon_path).expanduser().resolve()
+            if not source_icon.exists() or not source_icon.is_file():
+                raise ValueError("Selecciona un archivo .ico válido.")
+            if source_icon.suffix.lower() != ".ico":
+                raise ValueError("Por ahora solo se admiten archivos .ico personalizados.")
+
+            icon_path = target_dir / CUSTOM_ICON_FILE_NAME
+            if icon_path.exists():
+                FolderManager._attrib(icon_path, "-h", "-s")
+
+            copy2(source_icon, icon_path)
+            FolderManager._write_desktop_ini(target_dir, icon_path)
+            FolderManager._attrib(icon_path, "+h", "+s")
+            FolderManager._attrib(target_dir, "+r")
+
+            return FolderColorResult(
+                success=True,
+                message="Icono personalizado aplicado correctamente.",
+                folder_path=target_dir,
+                icon_path=icon_path,
+            )
+        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+            return FolderColorResult(
+                success=False,
+                message="No se pudo aplicar el icono personalizado.",
+                error=FolderManager._friendly_error(exc),
             )
 
     @staticmethod
@@ -66,6 +101,11 @@ class FolderManager:
                 FolderManager._attrib(icon_file, "-h", "-s")
                 icon_file.unlink()
 
+            custom_icon = target_dir / CUSTOM_ICON_FILE_NAME
+            if custom_icon.exists():
+                FolderManager._attrib(custom_icon, "-h", "-s")
+                custom_icon.unlink()
+
             FolderManager._attrib(target_dir, "-r")
             return FolderColorResult(
                 success=True,
@@ -76,7 +116,7 @@ class FolderManager:
             return FolderColorResult(
                 success=False,
                 message="No se pudo restaurar la carpeta.",
-                error=str(exc),
+                error=FolderManager._friendly_error(exc),
             )
 
     @staticmethod
@@ -110,4 +150,11 @@ class FolderManager:
 
     @staticmethod
     def _windows_text_encoding() -> str:
-        return "mbcs" if sys.platform == "win32" else "utf-8"
+        return "mbcs" if sys.platform == "win32" else locale.getpreferredencoding(False)
+
+    @staticmethod
+    def _friendly_error(exc: Exception) -> str:
+        if isinstance(exc, subprocess.CalledProcessError):
+            details = (exc.stderr or exc.stdout or "").strip()
+            return details or "Windows rechazó el cambio de atributos. Revisa permisos de la carpeta."
+        return str(exc)
