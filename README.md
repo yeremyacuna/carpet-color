@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/branding/banners/github-readme-banner.png" width="100%" alt="Carpet Color — Make every folder yours." />
+<img src="assets/banners/carpet-color-readme-banner.png" width="100%" alt="Carpet Color — Make every folder yours." />
 
 # Carpet Color
 
@@ -44,7 +44,7 @@ A Windows 11 desktop app for recoloring the standard File Explorer folder icon.
 
 **Carpet Color** makes folders easier to identify at a glance. Choose a folder, pick a Color Fold preset or enter a HEX value, and preview the result before applying it.
 
-The app keeps the Windows folder silhouette and transparency at Explorer icon sizes. The Color Fold icon appears in the application and on its executable.
+Folder icons use the artwork supplied by the installed Windows shell, preserving its silhouette and transparency at Explorer sizes. The Color Fold symbol identifies the app in the window and on the executable.
 
 
 <a id="features"></a>
@@ -73,53 +73,12 @@ The app keeps the Windows folder silhouette and transparency at Explorer icon si
 
 ### Color Fold identity
 
-<details>
-<summary>Color Fold wordmark and app icon variants</summary>
-
-<div align="center">
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/logos/lockup-horizontal-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/logos/lockup-horizontal-light.png">
-    <img src="assets/branding/logos/lockup-horizontal-light.png" width="360" alt="Carpet Color brand wordmark" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logos/carpet-color-wordmark-dark.png">
+    <img src="assets/logos/carpet-color-wordmark-light.png" width="360" alt="Carpet Color wordmark" />
   </picture>
-  <p></p>
-  <img src="assets/branding/icons/app-icon-light.png" width="100" alt="Light app icon" />
-  <img src="assets/branding/icons/app-icon-dark.png" width="100" alt="Dark app icon" />
-  <img src="assets/branding/icons/app-icon-outline.png" width="100" alt="Outline app icon" />
-  <p><em>Color Fold · application icon variants</em></p>
-</div>
-
-Explore the [Color Fold brand assets](assets/branding/) and the [brand palette](assets/branding/palette/colors.json).
-
-</details>
-
-<details>
-<summary>Color palette and typography</summary>
-
-<img src="assets/branding/palette/color-palette.png" width="100%" alt="Color Fold palette — exact color values are also provided in JSON and CSS" />
-
-<img src="assets/branding/typography/typography-board.png" width="100%" alt="Color Fold typography — Inter and Segoe UI Variable" />
-
-</details>
-
-<details>
-<summary>Desktop design concepts</summary>
-
-<img src="assets/previews/desktop-light-concept.png" width="100%" alt="Light desktop design mockup" />
-<img src="assets/previews/desktop-dark-concept.png" width="100%" alt="Dark desktop design mockup" />
-
-These mockups document the visual direction for the Windows desktop interface.
-
-</details>
-
-<details>
-<summary>Mobile exploration (design concept)</summary>
-
-<img src="assets/previews/mobile-exploration-concept.png" width="100%" alt="Conceptual mobile layout exploration" />
-
-This exploration is included as a design reference. Carpet Color runs on Windows desktop.
-
-</details>
+</p>
 
 <a id="tech-stack"></a>
 ## 🛠️ Tech Stack
@@ -228,6 +187,8 @@ To run with the virtual environment’s interpreter directly, use the following 
 .\scripts\build-windows.ps1 -Python .\.venv\Scripts\python.exe
 ```
 
+To regenerate the application ICO from the approved symbol, run `.\.venv\Scripts\python.exe scripts\build-app-icon.py`.
+
 The script creates a new build directory under `dist\`. The executable is in that build directory’s `dist\` subdirectory.
 
 To run the tests, set `CARPET_COLOR_TEST_ROOT` to a new directory for disposable fixtures and run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
@@ -251,17 +212,20 @@ carpet-color/
 ├── .env.example
 ├── .gitignore
 ├── assets/
-│   ├── branding/
-│   │   ├── banners/       GitHub artwork
-│   │   ├── icons/         Color Fold app icon and variants
-│   │   ├── logos/         Wordmarks and lockups
-│   │   ├── palette/       Color references and tokens
-│   │   └── typography/    Type references
-│   ├── icons/             Historical folder artwork references
-│   ├── previews/          App captures and design concepts
-│   ├── logo.ico           Legacy icon asset
-│   └── my_icon.png        Legacy icon artwork
+│   ├── banners/
+│   │   ├── carpet-color-readme-banner.png
+│   │   └── carpet-color-release-banner.png
+│   ├── icons/
+│   │   └── carpet-color.ico
+│   ├── logos/
+│   │   ├── carpet-color-symbol.png
+│   │   ├── carpet-color-wordmark-dark.png
+│   │   └── carpet-color-wordmark-light.png
+│   └── previews/
+│       ├── carpet-color-dark.png
+│       └── carpet-color-light.png
 ├── scripts/
+│   ├── build-app-icon.py
 │   └── build-windows.ps1
 ├── src/
 │   ├── __init__.py

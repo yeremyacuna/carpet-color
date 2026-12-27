@@ -27,14 +27,16 @@ $env:PYTHONHASHSEED = "0"
 New-Item -ItemType Directory -Path $OutputRoot | Out-Null
 Push-Location -LiteralPath $repo
 try {
-    $brandIcon = Join-Path $repo "assets\branding\icons\color-fold-app.ico"
+    $brandIcon = Join-Path $repo "assets\icons\carpet-color.ico"
+    $brandSymbol = Join-Path $repo "assets\logos\carpet-color-symbol.png"
     $entryPoint = Join-Path $repo "src\main.py"
     $buildArgs = @(
         "-m", "PyInstaller", "--onefile", "--windowed", "--noupx",
         "--name", "Carpet Color", "--paths", $repo,
         "--collect-data", "customtkinter", "--collect-data", "tkinterdnd2",
         "--icon", $brandIcon,
-        "--add-data", "${brandIcon}:assets\branding\icons",
+        "--add-data", "${brandIcon}:assets\icons",
+        "--add-data", "${brandSymbol}:assets\logos",
         "--specpath", $OutputRoot,
         "--workpath", (Join-Path $OutputRoot "build"),
         "--distpath", (Join-Path $OutputRoot "dist"),

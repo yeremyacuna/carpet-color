@@ -17,6 +17,9 @@ except ImportError:
     DND_FILES = TkinterDnD = None
 
 
+APP_ICON = "assets/icons/carpet-color.ico"
+BRAND_SYMBOL = "assets/logos/carpet-color-symbol.png"
+
 BG = ("#F1F1FC", "#080F25")
 SIDEBAR = ("#E9EAF9", "#080F23")
 CARD = ("#FAFAFF", "#111B37")
@@ -52,7 +55,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
                 pass
 
         self.title("Carpet Color")
-        self.iconbitmap(str(resource_path("assets/branding/icons/color-fold-app.ico")))
+        self.iconbitmap(str(resource_path(APP_ICON)))
         self.geometry("1150x604")
         self.minsize(700, 520)
         initial = self.app_state.recent_colors[0] if self.app_state.recent_colors else PRESETS[1]
@@ -110,11 +113,15 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         sidebar = self._scrollable(self, SIDEBAR, width=220)
         sidebar.grid(row=0, column=0, sticky="nsew")
         sidebar.grid_columnconfigure(0, weight=1)
-        with Image.open(resource_path("assets/branding/icons/color-fold-app.ico")) as image:
-            self.brand_image = ctk.CTkImage(image.convert("RGBA"), size=(76, 76))
-        badge = self._label(sidebar, image=self.brand_image, fg_color=CARD, corner_radius=16,
-                            border_width=1, border_color=BORDER, anchor="center")
-        badge.grid(row=0, column=0, sticky="w", padx=14, pady=(22, 10))
+        with Image.open(resource_path(BRAND_SYMBOL)) as image:
+            rgba = image.convert("RGBA")
+        left, top, right, bottom = rgba.getchannel("A").point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
+        symbol = rgba.crop((left - 4, top - 4, right + 4, bottom + 4))
+        height = 76
+        self.brand_image = ctk.CTkImage(symbol, size=(round(height * symbol.width / symbol.height), height))
+        self._label(sidebar, image=self.brand_image, fg_color="transparent", anchor="w").grid(
+            row=0, column=0, sticky="w", padx=14, pady=(22, 10)
+        )
         self._label(sidebar, "Carpet Color", 24, True).grid(row=1, column=0, sticky="ew", padx=14)
         self._label(sidebar, "Make every folder yours.", 14, text_color=MUTED).grid(
             row=2, column=0, sticky="ew", padx=14, pady=(0, 15)
@@ -450,7 +457,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         dialog.geometry("620x460")
         dialog.minsize(520, 365)
         dialog.transient(self)
-        dialog.iconbitmap(str(resource_path("assets/branding/icons/color-fold-app.ico")))
+        dialog.iconbitmap(str(resource_path(APP_ICON)))
         window = ctk.CTkFrame(dialog, corner_radius=0, fg_color=BG)
         window.pack(fill="both", expand=True)
         window.grid_columnconfigure(0, weight=1)
