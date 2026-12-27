@@ -6,15 +6,15 @@
 
 A Python desktop application that generates color-tinted folder icons and applies them to selected folders through Windows Explorer metadata.
 
-[![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](#getting-started)
+[![Platform](assets/docs/badges/platform.svg)](#getting-started)
 [![Language](https://img.shields.io/badge/language-Python-3776AB?style=for-the-badge&logo=python&logoColor=white)](#tech-stack)
 [![License](https://img.shields.io/badge/license-GPL--3.0-3DA639?style=for-the-badge&logo=gnu&logoColor=white)](https://github.com/yeremyacuna/carpet-color/blob/main/LICENSE)
-[![Release](https://img.shields.io/badge/release-no%20published%20build-64748B?style=for-the-badge)](https://github.com/yeremyacuna/carpet-color/releases)
+[![Release](assets/docs/badges/release.svg)](https://github.com/yeremyacuna/carpet-color/releases)
 
-[![CustomTkinter](https://img.shields.io/badge/CustomTkinter-6.0.0-2B7A78?style=flat-square)](https://pypi.org/project/customtkinter/)
-[![Pillow](https://img.shields.io/badge/Pillow-11.3.0-3776AB?style=flat-square)](https://pypi.org/project/pillow/)
-[![tkinterdnd2](https://img.shields.io/badge/tkinterdnd2-0.4.3-64748B?style=flat-square)](https://pypi.org/project/tkinterdnd2/)
-[![PyInstaller](https://img.shields.io/badge/PyInstaller-6.22.1-4B5563?style=flat-square)](https://pyinstaller.org/)
+[![CustomTkinter](assets/docs/badges/customtkinter.svg)](https://pypi.org/project/customtkinter/)
+[![Pillow](assets/docs/badges/pillow.svg)](https://pypi.org/project/pillow/)
+[![tkinterdnd2](assets/docs/badges/tkinterdnd2.svg)](https://pypi.org/project/tkinterdnd2/)
+[![PyInstaller](assets/docs/badges/pyinstaller.svg)](https://pyinstaller.org/)
 
 [**Source**](https://github.com/yeremyacuna/carpet-color) · [**Issues**](https://github.com/yeremyacuna/carpet-color/issues) · [**Releases**](https://github.com/yeremyacuna/carpet-color/releases)
 
@@ -119,19 +119,19 @@ The generated icon is stored in the selected folder as `.carpet-color.ico`. Wind
 <td align="center"><img alt="Git" src="https://img.shields.io/badge/Git-F05032?style=for-the-badge&amp;logo=git&amp;logoColor=white" /></td>
 </tr>
 <tr>
-<td align="center"><img alt="Lucide app-window functional icon for CustomTkinter" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/app-window.svg" width="20" height="20" />&nbsp; **CustomTkinter** <code>6.0.0</code></td>
+<td align="center"><img alt="CustomTkinter 6.0.0" src="assets/docs/badges/customtkinter.svg" /></td>
 <td align="center"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&amp;logo=github&amp;logoColor=white" /></td>
 </tr>
 <tr>
-<td align="center"><img alt="Lucide image functional icon for Pillow" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/image.svg" width="20" height="20" />&nbsp; **Pillow** <code>11.3.0</code></td>
-<td align="center"><img alt="Lucide package functional icon for PyInstaller" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/package.svg" width="20" height="20" />&nbsp; **PyInstaller** <code>6.22.1</code></td>
+<td align="center"><img alt="Pillow 11.3.0" src="assets/docs/badges/pillow.svg" /></td>
+<td align="center"><img alt="PyInstaller 6.22.1" src="assets/docs/badges/pyinstaller.svg" /></td>
 </tr>
 <tr>
-<td align="center"><img alt="Lucide file-input functional icon for tkinterdnd2 drag and drop" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/file-input.svg" width="20" height="20" />&nbsp; **tkinterdnd2** <code>0.4.3</code></td>
+<td align="center"><img alt="tkinterdnd2 0.4.3" src="assets/docs/badges/tkinterdnd2.svg" /></td>
 <td align="center"></td>
 </tr>
 <tr>
-<td align="center"><img alt="Lucide folder-open functional icon for Windows 11 and File Explorer integration" src="https://raw.githubusercontent.com/lucide-icons/lucide/d12716834ef2abe45c351e72f023ab69b6738fe2/icons/folder-open.svg" width="20" height="20" />&nbsp; **Windows 11 / File Explorer**</td>
+<td align="center"><img alt="Windows 11 / File Explorer" src="assets/docs/badges/windows-11.svg" /></td>
 <td align="center"></td>
 </tr>
 </tbody>
@@ -143,7 +143,7 @@ The generated icon is stored in the selected folder as `.carpet-color.ico`. Wind
 
 **Development tooling:** Git and GitHub are used for source control and repository hosting. PyInstaller 6.22.1 is declared in `requirements.txt`, and the source includes bundle-aware resource-path handling. However, an executable build and release package have not been verified or published.
 
-**Icon note:** the five functional pictograms are Lucide icons pinned to [commit d12716834ef2abe45c351e72f023ab69b6738fe2](https://github.com/lucide-icons/lucide/tree/d12716834ef2abe45c351e72f023ab69b6738fe2/icons). They indicate each technology's role and are not presented as official logos of the named libraries or Windows.
+**Icon note:** CustomTkinter, Pillow and PyInstaller badges use symbols from their official project resources. The tkinterdnd2 badge uses a descriptive drag-and-drop symbol; the Windows 11 badge uses the recognizable four-pane mark. See [badge sources](assets/docs/badges/SOURCES.md).
 
 <a id="getting-started"></a>
 ## 🚀 Getting Started
@@ -281,3 +281,4 @@ Carpet Color is distributed under the **GNU General Public License v3.0**. See t
 Made by [@yeremyacuna](https://github.com/yeremyacuna)
 
 </div>
+
