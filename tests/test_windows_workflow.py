@@ -195,7 +195,8 @@ class WindowsTests(unittest.TestCase):
                                     ("#3B82F6", "#14B8A6")))
         self.assertTrue(all(result.success for result in results), results)
         journal = fm._journal_for(self.folder)
-        self.assertEqual(len(list(journal.glob("*.ico"))), 1)
+        self.assertEqual(len(list(self.folder.glob("*.ico"))), 1)
+        self.assertEqual(list(journal.glob("*.ico")), [])
         self.restore()
 
     def test_external_edit_during_render_keeps_original_and_clears_journal(self):
@@ -377,7 +378,7 @@ class WindowsTests(unittest.TestCase):
 
     def test_foreign_pending_file_is_left_intact(self):
         active = self.apply()
-        pending = active.icon_path.with_name("pending.json")
+        pending = fm._journal_for(self.folder) / "pending.json"
         pending.write_bytes(b'{"format":"unrelated record"}')
         fm._set_attrs(pending, fm._attrs(pending) | fm.HIDDEN | fm.READONLY)
         flags = fm._attrs(pending)
@@ -392,8 +393,12 @@ class WindowsTests(unittest.TestCase):
         user.write_bytes(b"fixture")
         before = fm._attrs(self.folder)
         first = self.apply("#3B82F6")
-        self.assertEqual({p.name for p in self.folder.iterdir()}, {"desktop.ini", "User file.txt"})
-        self.assertNotIn(self.folder, first.icon_path.parents)
+        self.assertEqual({p.name for p in self.folder.iterdir()}, {"desktop.ini", "User file.txt", first.icon_path.name})
+        self.assertEqual(first.icon_path.parent, self.folder)
+        self.assertEqual(fm._attrs(first.icon_path) & (fm.HIDDEN | fm.SYSTEM), fm.HIDDEN | fm.SYSTEM)
+        self.assertIn(f"IconResource=.\\{first.icon_path.name},0", self.ini.read_text(encoding="utf-16"))
+        self.assertFalse((self.folder / fm.STATE_DIR).exists())
+        self.assertEqual(list(self.folder.glob("*.json")), [])
         second = self.apply("#F472B6")
         self.assertFalse(first.icon_path.exists())
         stale = fm.FolderManager.undo_folder(str(self.folder), expected_revision=first.revision)

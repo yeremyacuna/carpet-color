@@ -99,7 +99,8 @@ class FolderManager:
             jid = identity(validate(journal.lstat(), journal, directory=True))
             state, _ = _load_state(journal / "state.json", jid)
             if state["active"]:
-                if not _same_snapshot(_snapshot(folder / INI), state["installed"]):
+                if (not _same_snapshot(_snapshot(folder / INI), state["installed"])
+                        or not _check_icon(folder, journal, state["active"])):
                     return "Changed outside the app", None
                 return "Applied", state.get("appearance", [None])[0]
             return "Original", None
@@ -274,12 +275,12 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
     if previous["active"]:
         if not manual_removal:
             _check_snapshot(ini, before, previous["installed"])
-        _check_icon(journal, previous["active"])
+        _check_icon(folder, journal, previous["active"])
     if render is None and not previous["active"]:
         return (None, False, None), True
 
     revision = uuid.uuid4().hex
-    icon_path = journal / f"icon-{revision}.ico" if render is not None else None
+    icon_path = folder / f"icon-{revision}.ico" if render is not None else None
     transfer = _transfer_path(folder, journal, revision)
     pending = {"format": STATE_FORMAT, "journal": journal_id, "revision": revision,
                "before": before, "folder_attrs": initial_attrs, "new_icon": None, "old_icon": previous["active"]}
@@ -293,12 +294,12 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
             with icon_path.open("xb"):
                 pass
             icon_id = identity(validate(icon_path.lstat(), icon_path))
-            pending["new_icon"] = {"name": icon_path.name, "id": icon_id}
+            pending["new_icon"] = {"name": icon_path.name, "id": icon_id, "local": True}
             _update_pending(pending_path, pending)
             with checked_handle(icon_path, icon_id, share=SHARE_READ | SHARE_WRITE):
                 render(icon_path)
             _set_attrs(icon_path, _attrs(icon_path) | HIDDEN | SYSTEM, expected=icon_id)
-            overlay = _overlay(before, f"{icon_path},0")
+            overlay = _overlay(before, f".\\{icon_path.name},0")
             if len(overlay) > MAX_INI_BYTES:
                 raise OSError("The new desktop.ini would be too large to customize safely.")
             desired = {"bytes": _encode(overlay), "attrs": (_flags(before) | HIDDEN | SYSTEM) & ~(READONLY | 128)}
@@ -361,12 +362,18 @@ def _transfer_path(folder, journal, revision):
     return folder / f".carpet-color-{revision}.tmp"
 
 
-def _check_icon(journal, record):
-    path = journal / record["name"]
+def _icon_path(folder, journal, record):
+    directory = folder if record.get("local") else journal
+    return directory / record["name"]
+
+
+def _check_icon(folder, journal, record):
+    path = _icon_path(folder, journal, record)
     try:
         validate(path.lstat(), path, record["id"])
     except FileNotFoundError:
-        pass
+        return False
+    return True
 
 
 def _update_pending(path, data):
@@ -413,7 +420,7 @@ def _recover(folder, journal, state, pending_path):
         _unlink_owned(transfer, pending["transfer"])
     stale = pending["old_icon"] if committed else pending["new_icon"]
     if stale:
-        _unlink_owned(journal / stale["name"], stale["id"])
+        _unlink_owned(_icon_path(folder, journal, stale), stale["id"])
     _unlink_owned(pending_path, pending_snapshot["id"])
 
 
@@ -451,7 +458,8 @@ def _load_state(path, journal_id, *, pending=False):
         icon_fields = ("new_icon", "old_icon") if pending else ("active",)
         for field in icon_fields:
             value = state[field]
-            if value is not None and (not ICON_NAME.fullmatch(value["name"]) or not _valid_id(value["id"])):
+            if value is not None and (not ICON_NAME.fullmatch(value["name"]) or not _valid_id(value["id"])
+                                      or type(value.get("local", False)) is not bool):
                 raise ValueError
             if value is not None and field != "old_icon" and value["name"] != f"icon-{revision}.ico":
                 raise ValueError
