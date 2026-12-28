@@ -90,6 +90,8 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         self._picker = None
         self._last_results = []
         self._message = ""
+        self._message_color = MUTED
+        self._message_is_error = False
         self._motion_off = windows_reduced_motion()
         self._motion_tick = 0
         self._drag_active = False
@@ -126,6 +128,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             self.bottom_nav.grid_columnconfigure(row, weight=1, uniform="navigation")
         self._navigation()
         self._build_pages()
+        self._announce(self._message, self._message_color, is_error=self._message_is_error)
         self._compact = None
         self.after_idle(self._layout)
 
@@ -289,8 +292,8 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         options = ctk.CTkFrame(card, fg_color="transparent")
         options.grid(row=5, column=0, padx=12, pady=7, sticky="ew")
         options.grid_columnconfigure((0, 1), weight=1, uniform="options")
-        self._button(options, self.tr("Custom color"), self._custom_color, width=99).grid(row=0, column=0, padx=3, sticky="ew")
-        self._button(options, self.tr("Save favorite"), self._save_favorite, width=99).grid(row=0, column=1, padx=3, sticky="ew")
+        self.custom_button = self._button(options, self.tr("Custom color"), self._custom_color, width=99)
+        self.favorite_button = self._button(options, self.tr("Save favorite"), self._save_favorite, width=99)
         self._label(card, self.tr("Emoji overlay"), 13, True).grid(row=6, column=0, sticky="w", padx=13)
         self.emoji_menu = ctk.CTkOptionMenu(card, values=[self.tr("None"), *EMOJI[1:]], command=self._set_emoji,
                                             fg_color=BLUE[0], text_color="#FFFFFF")
@@ -314,6 +317,8 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             option.grid(row=row, column=1, sticky="ew", padx=14, pady=7)
             if label == "Scale":
                 self.scale_control = option
+            elif label == "Theme":
+                self.theme_control = option
         for row, (key, label) in enumerate((
             ("enable_drag_drop", "Enable drag and drop"),
             ("remember_history", "Remember recent folders"),
@@ -364,6 +369,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         selected = next(t for t in ("Light", "Dark", "System") if self.tr(t) == displayed)
         self.prefs.appearance_mode = selected.lower()
         ctk.set_appearance_mode(selected.lower())
+        self.theme_control.set(displayed)
         self._save()
 
     def _language(self, value):
@@ -433,6 +439,9 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         for section in (self.dashboard, self.recents_card, self.settings_card):
             section.grid_remove()
         if dashboard:
+            self.custom_button.grid(row=0, column=0, columnspan=2 if compact else 1, padx=3, pady=2, sticky="ew")
+            self.favorite_button.grid(row=1 if compact else 0, column=0 if compact else 1,
+                                      columnspan=2 if compact else 1, padx=3, pady=2, sticky="ew")
             self.dashboard.grid(row=1, column=0, padx=14, pady=3, sticky="ew")
             self.target_card.grid_remove()
             self.color_card.grid_remove()
@@ -448,6 +457,11 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         width = max(220, logical - (270 if not compact else 56))
         self.status.configure(wraplength=width)
         if dashboard:
+            stack_actions = logical < 440
+            for index, button in enumerate((self.apply, self.restore, self.undo)):
+                button.grid_configure(row=index if stack_actions else 0, column=0 if stack_actions else index,
+                                      columnspan=3 if stack_actions else 1)
+            self.cancel.grid_configure(row=3 if stack_actions else 1)
             self.buttons.grid(row=3, column=0, padx=14, pady=(0, 7), sticky="ew")
             if self._last_results:
                 self.result_card.grid(row=4, column=0, padx=14, pady=(0, 12), sticky="ew")
@@ -720,14 +734,17 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             self._save()
             self._render_recents()
 
-    def _announce(self, text, color=MUTED):
+    def _announce(self, text, color=MUTED, *, is_error=False):
         self._message = text
-        self.status_var.set(self.tr(text))
+        self._message_color = color
+        self._message_is_error = is_error
+        message = error_text(self.prefs.language, text) if is_error else self.tr(text)
+        self.status_var.set(message)
         if hasattr(self, "status") and self.status.winfo_exists():
             self.status.configure(text_color=color)
 
     def _error(self, error):
-        self._announce(error_text(self.prefs.language, str(error)), ERROR)
+        self._announce(str(error), ERROR, is_error=True)
 
     def _sync_controls(self):
         busy = self._job is not None
