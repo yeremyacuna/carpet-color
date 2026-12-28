@@ -16,7 +16,7 @@ class _FolderCustomSettings(ctypes.Structure):
 
 
 def refresh_owned_icon(folder, resource: str) -> None:
-    """Ask the Shell to reread an existing, app-owned relative icon resource."""
+    """Ask the Shell to reread an relative icon resource already installed by the app."""
     path = str(folder)
     if len(path.encode("utf-16-le")) // 2 >= 260:
         return  # This API only supports MAX_PATH, even if file operations support longer paths.

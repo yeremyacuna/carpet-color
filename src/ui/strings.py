@@ -72,6 +72,17 @@ ES = {
     "The committed recovery journal no longer matches Carpet Color's records.":
         "El diario de recuperación confirmado ya no coincide con los registros de Carpet Color.",
     "Segoe UI Emoji was not available.": "La fuente Segoe UI Emoji no está disponible.",
+    "Confirm": "Confirmar",
+    "The default folder artwork could not be read from Windows.": "No se pudo leer el icono de carpeta predeterminado de Windows.",
+    "Enter a six-digit HEX color, such as #3B82F6.": "Introduce un color HEX de seis dígitos, como #3B82F6.",
+    "The Windows folder icon is only available on Windows.": "El icono de carpeta de Windows solo está disponible en Windows.",
+    "Windows did not provide its default folder resource.": "Windows no proporcionó el recurso de su carpeta predeterminada.",
+    "Windows did not return a resource ID for its default folder.": "Windows no devolvió el identificador de su carpeta predeterminada.",
+    "Choose an emoji from the list.": "Elige un emoji de la lista.",
+    "Windows returned an empty folder icon resource.": "Windows devolvió un icono de carpeta vacío.",
+    "Folder icons use the original Windows scale.": "Los iconos de carpeta conservan la escala original de Windows.",
+    "Windows did not render the selected emoji.": "Windows no pudo dibujar el emoji seleccionado.",
+    "Windows could not render the selected emoji.": "Windows no pudo dibujar el emoji seleccionado.",
     "previous": "anterior",
 }
 

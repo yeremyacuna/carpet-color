@@ -280,7 +280,7 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
     if render is None and not previous["active"]:
         return (None, False, None), True
 
-    owned_settings = render is not None and previous["original"] is None
+    refresh_icon = False
     revision = uuid.uuid4().hex
     icon_path = folder / f"icon-{revision}.ico" if render is not None else None
     transfer = _transfer_path(folder, journal, revision)
@@ -303,6 +303,8 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
             _set_attrs(icon_path, _attrs(icon_path) | HIDDEN | SYSTEM, expected=icon_id)
             resource = f".\\{icon_path.name}"
             overlay = _overlay(before, resource + ",0")
+            ordinary_folder = not initial_attrs & ~(stat.FILE_ATTRIBUTE_DIRECTORY | READONLY)
+            refresh_icon = ordinary_folder and (previous["original"] is None or _is_unambiguous_overlay(overlay))
             if len(overlay) > MAX_INI_BYTES:
                 raise OSError("The new desktop.ini would be too large to customize safely.")
             ini_attrs = (_flags(before) | HIDDEN | SYSTEM) & ~(READONLY | 128)
@@ -341,7 +343,7 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
             except OSError:
                 _set_folder_readonly(folder, pending["readonly"], old_readonly)
                 raise
-        if owned_settings:
+        if refresh_icon:
             expected = dict(desired, id=before["id"]) if mode == "edit" else desired
             pending["shell_refresh"] = True
             _update_pending(pending_path, pending)
@@ -352,6 +354,8 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
                 _check_snapshot(ini, actual, _native_snapshot(expected, actual))
                 if actual["attrs"] != expected["attrs"]:
                     _set_attrs(ini, expected["attrs"], expected=expected["id"])
+                if _attrs(folder) != desired_attrs:
+                    raise OSError("Folder attributes changed during the operation. The current attributes were preserved.")
         current = dict(previous, revision=revision, active=pending["new_icon"], installed=_snapshot(ini),
                        retired=previous["active"], removed_ini=before["id"] if mode == "remove" else None,
                        appearance=appearance if render is not None else None,
@@ -584,6 +588,32 @@ def _overlay(snapshot, resource):
     if not replaced:
         output.extend(("[.ShellClassInfo]", f"IconResource={resource}"))
     return ("\r\n".join(output) + "\r\n").encode("utf-16")
+
+
+def _is_unambiguous_overlay(overlay):
+    """Limit native writes to installed INIs with one unambiguous icon key."""
+    section = None
+    sections = set()
+    keys = set()
+    icon = (".shellclassinfo", "iconresource")
+    for line in overlay.decode("utf-16").splitlines():
+        line = line.strip()
+        if not line or line.startswith(";"):
+            continue
+        if any(ord(char) < 32 for char in line):
+            return False
+        if re.fullmatch(r"\[[.a-zA-Z0-9_]+\]", line):
+            section = line[1:-1].casefold()
+            if section in sections:
+                return False
+            sections.add(section)
+            continue
+        key, separator, _ = line.partition("=")
+        entry = (section, key.strip().casefold())
+        if section is None or not separator or not re.fullmatch(r"[a-zA-Z0-9_]+", key.strip()) or entry in keys:
+            return False
+        keys.add(entry)
+    return icon in keys
 
 
 def _restore_ini(path, snapshot, expected):

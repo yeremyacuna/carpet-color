@@ -402,14 +402,32 @@ class WindowsTests(unittest.TestCase):
         self.assertEqual(list(self.folder.iterdir()), [])
         self.assertEqual(fm._attrs(self.folder), initial_attrs)
 
-    def test_native_refresh_leaves_preexisting_ini_to_transaction_handler(self):
-        original = b"[.ShellClassInfo]\r\nInfoTip=Keep this configuration\r\n"
+    def test_native_refresh_skips_ambiguous_preexisting_ini(self):
+        original = b"[.ShellClassInfo]\r\nInfoTip=Keep this configuration\r\n[.ShellClassInfo]\r\n"
         self.ini.write_bytes(original)
         with patch.object(fm, "refresh_owned_icon") as native:
             self.apply("#3B82F6")
         native.assert_not_called()
         self.restore()
         self.assertEqual(self.ini.read_bytes(), original)
+
+    def test_native_refresh_of_regular_preexisting_ini_preserves_exact_original(self):
+        raw = ("; fixture\r\n[.ShellClassInfo]\r\nInfoTip=Prueba 日本語\r\n"
+               "IconResource=.\\Original.ico,0\r\n[ViewState]\r\nMode=\r\n").encode("utf-16")
+        self.ini.write_bytes(raw)
+        ads = self.folder / "desktop.ini:Fixture"
+        ads.write_bytes(b"alternate stream")
+        fm._set_attrs(self.ini, fm.HIDDEN | fm.SYSTEM | fm.READONLY)
+        original = self.ini.stat()
+        with patch.object(fm, "refresh_owned_icon", wraps=fm.refresh_owned_icon) as native:
+            self.apply("#3B82F6")
+        native.assert_called_once()
+        self.restore()
+        self.assertEqual(self.ini.read_bytes(), raw)
+        self.assertEqual(self.ini.stat().st_ino, original.st_ino)
+        self.assertEqual(self.ini.stat().st_file_attributes, original.st_file_attributes)
+        self.assertEqual(ads.read_bytes(), b"alternate stream")
+        self.assertEqual(list(self.folder.iterdir()), [self.ini])
 
     def test_native_only_repeat_undo_and_manual_cleanup(self):
         user = self.folder / "User file.txt"

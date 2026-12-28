@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from threading import Event
 import tkinter as tk
-from tkinter import TclError, filedialog, font, messagebox, simpledialog
+from tkinter import TclError, filedialog, font
 
 import customtkinter as ctk
 from PIL import Image, ImageColor
@@ -18,6 +18,7 @@ from src.core.folder_manager import FolderManager
 from src.core.icon_generator import FolderIconGenerator, normalize_hex_color, resource_path
 from src.core.palette import EMOJI, PRESETS
 from src.ui.color_picker import ColorPicker
+from src.ui.prompts import Prompt
 from src.ui.strings import error_text, translate
 
 try:
@@ -720,7 +721,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             self._announce("Enter a six-digit HEX color or RGB values from 0 to 255.", ERROR)
             return
         prompt = self.tr("Favorite name")
-        name = simpledialog.askstring(prompt, prompt, initialvalue=self.app_state.favorites.get(color, ""), parent=self)
+        name = Prompt(self, prompt, prompt, initial=self.app_state.favorites.get(color, "")).result
         if name is not None:
             try:
                 self.app_state.remember_favorite(color, name)
@@ -742,7 +743,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             self._navigate("Browse")
 
     def _clear_history(self):
-        if messagebox.askyesno(self.tr("Clear history"), self.tr("Clear only the app’s recent records?"), parent=self):
+        if Prompt(self, self.tr("Clear history"), self.tr("Clear only the app’s recent records?")).result:
             self.app_state.history.clear()
             self.app_state.recent_colors.clear()
             self._save()
@@ -782,12 +783,11 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             self._announce("Select one folder to rename.", ERROR)
             return
         target = next(iter(self.selected.values()))
-        name = simpledialog.askstring(self.tr("Rename folder"), self.tr("Folder name"),
-                                      initialvalue=target.path.name, parent=self)
+        name = Prompt(self, self.tr("Rename folder"), self.tr("Folder name"), initial=target.path.name).result
         if name is None or name == target.path.name:
             return
-        if messagebox.askyesno(self.tr("Rename folder"),
-                self.tr("Rename may affect shortcuts or other references to this folder. Continue?"), parent=self):
+        if Prompt(self, self.tr("Rename folder"),
+                  self.tr("Rename may affect shortcuts or other references to this folder. Continue?")).result:
             self._start("rename", name)
 
     def _start(self, action, name=""):
