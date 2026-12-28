@@ -50,18 +50,18 @@ Folder icons use the artwork supplied by the installed Windows shell, preserving
 <a id="features"></a>
 ## ✨ Features
 
-- **Folder selection** through the Windows folder picker or drag and drop.
-- **Nine Color Fold presets** and custom six-digit HEX colors.
-- **Live preview** using the same rendering as the multi-resolution ICO.
-- **Reapply or restore** with a recovery journal and preservation of earlier folder settings.
-- **Light, Dark, and System themes** with UI scales of 90%, 100%, 110%, and 125%.
-- **Recent colors and optional local folder history** in History and settings.
+- **Folder selection** through Browse or drag and drop, including batches with individual results.
+- **30 named presets**, a visual color picker, synchronized HEX and RGB inputs, and saved favorites.
+- **Live previews** of the native folder artwork, with an optional emoji and a separate rename action.
+- **Apply, Undo, and Restore** using Windows folder customization and a recovery journal stored in local app data.
+- **Responsive controls** with a collapsible desktop sidebar and bottom navigation in narrow windows.
+- **Settings** for theme, language, zoom, motion, history, and optional Explorer menu integration.
 
 
 <a id="preview"></a>
 ## 🖼️ Preview
 
-### Windows 11 desktop app
+### Windows 11 desktop app (published v2.0.1)
 
 #### Light theme
 
@@ -196,12 +196,12 @@ To run the tests, set `CARPET_COLOR_TEST_ROOT` to a new directory for disposable
 <a id="using-the-app"></a>
 ## 🖱️ Using the App
 
-1. Open Carpet Color and select a folder with **Browse Folder** or drag it into the drop area.
-2. Choose a preset or enter a six-digit HEX color. Select **Preview** to normalize and confirm the value.
-3. Select **Apply Color**. If Explorer still shows a cached icon, press **F5** in the Explorer window.
-4. Select **Restore Folder** to return to the previous folder customization.
+1. Select one or more folders with **Browse** or drag them into the drop area.
+2. Choose a preset or open **Custom color**. Review the folder preview before applying.
+3. Select **Apply Color** and review the result for each folder. Press **F5** in Explorer if its view still shows a cached icon.
+4. Select **Undo** to revert the latest recorded change or **Restore Folder** to recover the original configuration.
 
-Use **History and settings** to reuse colors and folders, copy the selected path, or change history and drag-and-drop preferences.
+Open **Settings** to switch between English and Spanish, choose a theme, or adjust scale and motion. Use Ctrl + Plus, Ctrl + Minus, or Ctrl + mouse wheel to change the app zoom. **Recents** shows the current status of previously selected folders. The app can clear its local history from Settings.
 
 
 <a id="project-structure"></a>
@@ -233,11 +233,15 @@ carpet-color/
 │   │   ├── __init__.py
 │   │   ├── app_state.py
 │   │   ├── folder_manager.py
+│   │   ├── explorer_menu.py
 │   │   ├── icon_generator.py
+│   │   ├── palette.py
 │   │   └── windows_files.py
 │   ├── ui/
 │   │   ├── __init__.py
-│   │   └── main_window.py
+│   │   ├── color_picker.py
+│   │   ├── main_window.py
+│   │   └── strings.py
 │   └── main.py
 ├── tests/
 │   └── test_windows_workflow.py
@@ -251,8 +255,9 @@ carpet-color/
 ## 🔒 Safety and Current Limitations
 
 - Select a regular folder you can write to. Volume roots, Windows system locations, and paths that traverse links or reparse points are protected.
-- The app saves the previous `desktop.ini` settings and uses a per-folder recovery journal. Restore checks the identity of its files and preserves unrelated contents and attributes.
+- The app configures Windows through `desktop.ini` and stores its icon and recovery journal in local app data. Restore verifies file identity and preserves unrelated contents and attributes. If you remove an app-created `desktop.ini` manually, use Restore to clean up its app-owned cache.
 - If the app detects external changes or a collision with a reserved path, it preserves the current files and reports the conflict. Earlier development journals remain intact and require review before reuse.
+- Explorer integration is optional. On Windows 11 the portable app adds its command under **Show more options**. Disable it from Settings before moving or removing the executable.
 - The target is Windows 11. Windows 10 compatibility remains unverified.
 
 

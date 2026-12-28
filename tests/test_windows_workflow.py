@@ -140,7 +140,7 @@ class WindowsTests(unittest.TestCase):
 
         with patch.object(fm, "_restore_ini", side_effect=interrupted), self.assertRaises(KeyboardInterrupt):
             fm.FolderManager.apply_color(str(self.folder), "#0EA5E9")
-        self.assertTrue((self.folder / fm.STATE_DIR / "pending.json").exists())
+        self.assertTrue((fm._journal_for(self.folder) / "pending.json").exists())
         repeated = self.apply("#14B8A6")
         self.assertNotEqual(first.icon_path, repeated.icon_path)
         self.assertEqual(list(repeated.icon_path.parent.glob("*.ico")), [repeated.icon_path])
@@ -194,7 +194,7 @@ class WindowsTests(unittest.TestCase):
             results = list(pool.map(lambda color: fm.FolderManager.apply_color(str(self.folder), color),
                                     ("#3B82F6", "#14B8A6")))
         self.assertTrue(all(result.success for result in results), results)
-        journal = self.folder / fm.STATE_DIR
+        journal = fm._journal_for(self.folder)
         self.assertEqual(len(list(journal.glob("*.ico"))), 1)
         self.restore()
 
@@ -385,6 +385,89 @@ class WindowsTests(unittest.TestCase):
         self.assertEqual(pending.read_bytes(), b'{"format":"unrelated record"}')
         self.assertEqual(fm._attrs(pending), flags)
         self.assertTrue(active.icon_path.is_file())
+
+
+    def test_native_only_repeat_undo_and_manual_cleanup(self):
+        user = self.folder / "User file.txt"
+        user.write_bytes(b"fixture")
+        before = fm._attrs(self.folder)
+        first = self.apply("#3B82F6")
+        self.assertEqual({p.name for p in self.folder.iterdir()}, {"desktop.ini", "User file.txt"})
+        self.assertNotIn(self.folder, first.icon_path.parents)
+        second = self.apply("#F472B6")
+        self.assertFalse(first.icon_path.exists())
+        stale = fm.FolderManager.undo_folder(str(self.folder), expected_revision=first.revision)
+        self.assertFalse(stale.success)
+        result = fm.FolderManager.undo_folder(str(self.folder), expected_revision=second.revision)
+        self.assertTrue(result.success, result.error)
+        self.assertEqual(fm.FolderManager.folder_status(str(self.folder)), ("Applied", "#3B82F6"))
+        fm._unlink_owned(self.ini, fm._snapshot(self.ini)["id"])
+        self.restore()
+        self.assertEqual(list(self.folder.iterdir()), [user])
+        self.assertEqual(user.read_bytes(), b"fixture")
+        self.assertEqual(fm._attrs(self.folder), before)
+        self.assertFalse(fm._journal_for(self.folder).exists())
+
+    def test_undo_restore_and_rename_without_overwrite(self):
+        user = self.folder / "original.txt"
+        user.write_text("fixture", encoding="utf-8")
+        self.apply("#14B8A6")
+        restored = self.restore()
+        self.assertIsNotNone(restored.revision)
+        status = fm.FolderManager.undo_folder(str(self.folder), expected_revision=restored.revision)
+        self.assertTrue(status.success, status.error)
+        other = self.folder.with_name("Collision " + uuid.uuid4().hex[:7])
+        other.mkdir()
+        self.assertFalse(fm.FolderManager.rename_folder(str(self.folder), other.name).success)
+        for name in ("CON", "bad:name", "trailing."):
+            self.assertFalse(fm.FolderManager.rename_folder(str(self.folder), name).success)
+        renamed = fm.FolderManager.rename_folder(str(self.folder), "Studio " + uuid.uuid4().hex[:8])
+        self.assertTrue(renamed.success, renamed.error)
+        self.assertEqual(fm.FolderManager.folder_status(str(renamed.folder_path)), ("Applied", "#14B8A6"))
+        self.assertTrue((renamed.folder_path / user.name).is_file())
+        self.assertTrue(fm.FolderManager.restore_folder(str(renamed.folder_path)).success)
+
+    def test_emoji_is_separate_and_favorites_persist(self):
+        normal = FolderIconGenerator.preview("#3B82F6")
+        stamped = FolderIconGenerator.preview("#3B82F6", "⭐")
+        self.assertIsNotNone(ImageChops.difference(normal.convert("RGB"), stamped.convert("RGB")).getbbox())
+        self.assertEqual(normal.getchannel("A").tobytes(), stamped.getchannel("A").tobytes())
+        applied = fm.FolderManager.apply_color(str(self.folder), "#3B82F6", emoji="⭐")
+        self.assertTrue(applied.success, applied.error)
+        self.restore()
+        config = self.folder / "favorite-fixture.json"
+        state = AppState(config)
+        state.settings.appearance_mode = "light"
+        state.settings.language = "es"
+        state.settings.sidebar_collapsed = True
+        state.settings.ui_scale = "125%"
+        state.remember_favorite("3b82f6", "Azul")
+        state.remember_favorite("#3B82F6", "Cielo")
+        loaded = AppState(config)
+        self.assertEqual(loaded.favorites, {"#3B82F6": "Cielo"})
+        self.assertEqual((loaded.settings.language, loaded.settings.ui_scale, loaded.settings.appearance_mode),
+                         ("es", "125%", "light"))
+        self.assertTrue(loaded.settings.sidebar_collapsed)
+
+    def test_app_owned_registry_command_isolated_and_reversible(self):
+        import sys
+        import winreg
+        from src.core import explorer_menu
+
+        key = rf"Software\CarpetColor_QA_{uuid.uuid4().hex}"
+        try:
+            explorer_menu.set_enabled(True, "es", path=key, executable=sys.executable, notify=False)
+            self.assertTrue(explorer_menu.enabled(key))
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as registered:
+                self.assertEqual(winreg.QueryValueEx(registered, "MUIVerb")[0], "Cambiar color")
+                self.assertEqual(winreg.QueryValueEx(registered, "MultiSelectModel")[0], "Single")
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key + r"\shell\00\command") as command:
+                self.assertIn('"%1"', winreg.QueryValueEx(command, "")[0])
+        finally:
+            if explorer_menu.enabled(key):
+                explorer_menu.set_enabled(False, path=key, notify=False)
+        with self.assertRaises(FileNotFoundError):
+            winreg.OpenKey(winreg.HKEY_CURRENT_USER, key)
 
     def test_legacy_preferences(self):
         path = self.folder / "state-fixture.json"

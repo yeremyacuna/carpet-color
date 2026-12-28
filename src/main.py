@@ -1,29 +1,52 @@
+from __future__ import annotations
+
+import argparse
+import ctypes
 import sys
 from pathlib import Path
 
-# 1. Resolución de Rutas (Vital para PyInstaller)
-# Calculamos la ruta absoluta de la raíz del proyecto para que Python siempre 
-# encuentre la carpeta 'src', sin importar desde dónde se ejecute el programa.
-project_root = Path(__file__).resolve().parent.parent
-sys.path.append(str(project_root))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-# 2. Importación de la Interfaz
-from src.ui.main_window import MainWindow
+from src.core.app_state import AppState
+from src.core.folder_manager import FolderManager
+
 
 def main():
-    """
-    Función principal de arranque.
-    """
-    # Instanciamos el objeto de nuestra ventana principal
-    app = MainWindow()
-    
-    # Iniciamos el 'Event Loop'. Esto mantiene la ventana de la aplicación 
-    # abierta y escuchando los clics del usuario.
-    app.mainloop()
+    parser = argparse.ArgumentParser(prog="Carpet Color")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--folder", metavar="FOLDER")
+    actions.add_argument("--apply-color", nargs=2, metavar=("HEX", "FOLDER"))
+    actions.add_argument("--restore-folder", metavar="FOLDER")
+    arguments = parser.parse_args()
+    if arguments.apply_color or arguments.restore_folder:
+        if arguments.apply_color:
+            color, folder = arguments.apply_color
+            result = FolderManager.apply_color(folder, color)
+        else:
+            result = FolderManager.restore_folder(arguments.restore_folder)
+        if result.success and result.changed and result.revision and result.folder_path:
+            state = AppState()
+            state.last_batch = [{"path": str(result.folder_path), "id": state.folder_id(result.folder_path),
+                                 "action": "apply" if arguments.apply_color else "restore",
+                                 "revision": result.revision}]
+            if arguments.apply_color:
+                state.record_color_application(result.folder_path, arguments.apply_color[0], save=False)
+            state.save()
+        if not result.success:
+            from src.ui.strings import error_text, translate
 
-# 3. Bloque de Ejecución Segura
-# Esta es una regla de oro en Python: asegura que la función main() 
-# solo se ejecute si este archivo se abre directamente, y no si es 
-# importado accidentalmente por otro script.
+            language = AppState().settings.language
+            message = error_text(language, result.error or result.message)
+            ctypes.windll.user32.MessageBoxW(None, message, translate(language, "Carpet Color"), 0x10)
+        return 0 if result.success else 1
+    from src.ui.main_window import MainWindow
+
+    app = MainWindow()
+    if arguments.folder:
+        app.select_folders([arguments.folder])
+    app.mainloop()
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

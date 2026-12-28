@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import re
 import struct
 import sys
@@ -9,7 +10,9 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageColor
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFont
+
+from src.core.palette import EMOJI
 
 
 HEX_COLOR_RE = re.compile(r"#?[0-9a-fA-F]{6}")
@@ -120,20 +123,22 @@ class FolderIconGenerator:
         return frames[source_size].resize((size, size), Image.Resampling.LANCZOS)
 
     @staticmethod
-    def preview(hex_color: str) -> Image.Image:
-        return FolderIconGenerator._tint(FolderIconGenerator.load_base_image(), normalize_hex_color(hex_color))
+    def preview(hex_color: str, emoji: str = "") -> Image.Image:
+        return _preview_image(normalize_hex_color(hex_color), emoji).copy()
 
     @staticmethod
     def generate(hex_color: str, output_path: Path, base_image_path: Path | None = None,
-                 scale_percent: int = 100) -> Path:
+                 scale_percent: int = 100, *, emoji: str = "") -> Path:
         """Render fixed Explorer sizes, with native frames where the shell supplies them."""
         color = normalize_hex_color(hex_color)
         if scale_percent != 100:
             raise IconGenerationError("Folder icons use the original Windows scale.")
+        if emoji not in EMOJI:
+            raise IconGenerationError("Choose an emoji from the list.")
         frames = []
         if base_image_path is None:
             for size in ICON_SIZES:
-                frames.append(FolderIconGenerator._tint(FolderIconGenerator.load_base_image(size), color))
+                frames.append(_with_emoji(FolderIconGenerator._tint(FolderIconGenerator.load_base_image(size), color), emoji))
         else:
             with Image.open(base_image_path) as source:
                 source = source.convert("RGBA")
@@ -142,25 +147,64 @@ class FolderIconGenerator:
                     content.thumbnail((size, size), Image.Resampling.LANCZOS)
                     frame = Image.new("RGBA", (size, size))
                     frame.paste(content, ((size - content.width) // 2, (size - content.height) // 2))
-                    frames.append(FolderIconGenerator._tint(frame, color))
+                    frames.append(_with_emoji(FolderIconGenerator._tint(frame, color), emoji))
         frames[-1].save(output_path, format="ICO", sizes=[frame.size for frame in frames],
                         append_images=frames[:-1])
         return output_path
 
     @staticmethod
     def _tint(base: Image.Image, color: str) -> Image.Image:
-        target = ImageColor.getrgb(color)
-        pixels = []
-        for red, green, blue, alpha in base.getdata():
-            # Keep neutral paper and retain the antialiasing mask byte for byte.
-            warmth = max(0.0, min(1.0, (min(red - blue, green - blue) - 4) / 24))
-            light = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
-            shade = (light - 0.75) * 1.3
-            tint = [channel + (255 - channel) * shade if shade >= 0 else channel * (1 + shade)
-                    for channel in target]
-            rgb = [round(original + (mapped - original) * warmth)
-                   for original, mapped in zip((red, green, blue), tint)]
-            pixels.append((*rgb, alpha))
-        image = Image.new("RGBA", base.size)
-        image.putdata(pixels)
+        red, green, blue, alpha = base.split()
+        warmth = ImageChops.subtract(ImageChops.darker(red, green), blue).point(
+            lambda v: min(255, max(0, round((v - 4) * 255 / 24)))
+        )
+        light = base.convert("L")
+        channels = []
+        for channel in ImageColor.getrgb(color):
+            lookup = []
+            for value in range(256):
+                shade = (value / 255 - 0.75) * 1.3
+                lookup.append(round(channel + ((255 - channel) if shade >= 0 else channel) * shade))
+            channels.append(light.point(lookup))
+        result = Image.composite(Image.merge("RGB", channels), base.convert("RGB"), warmth)
+        result.putalpha(alpha)
+        return result
+
+
+@lru_cache(maxsize=24)
+def _preview_image(color: str, emoji: str) -> Image.Image:
+    return _with_emoji(FolderIconGenerator._tint(FolderIconGenerator.load_base_image(), color), emoji)
+
+
+def _with_emoji(image: Image.Image, emoji: str) -> Image.Image:
+    if not emoji:
         return image
+    if emoji not in EMOJI:
+        raise IconGenerationError("Choose an emoji from the list.")
+    try:
+        # Windows' color emoji font uses fixed bitmap strikes on some installations.
+        path = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "Fonts" / "seguiemj.ttf"
+        font = _emoji_font(path)
+        stamp = Image.new("RGBA", (192, 192))
+        drawing = ImageDraw.Draw(stamp)
+        drawing.text((96, 96), emoji, font=font, embedded_color=True, anchor="mm")
+        bounds = stamp.getbbox()
+        if not bounds:
+            raise IconGenerationError("Windows did not render the selected emoji.")
+        stamp = stamp.crop(bounds)
+        stamp.thumbnail((max(5, image.width * 34 // 100),) * 2, Image.Resampling.LANCZOS)
+        overlay = Image.new("RGBA", image.size)
+        overlay.paste(stamp, ((image.width - stamp.width) // 2, (image.height - stamp.height) // 2))
+        return Image.alpha_composite(image, overlay)
+    except (OSError, ValueError) as exc:
+        raise IconGenerationError("Windows could not render the selected emoji.") from exc
+
+
+@lru_cache(maxsize=1)
+def _emoji_font(path: Path):
+    for size in (109, 96, 64):
+        try:
+            return ImageFont.truetype(str(path), size)
+        except OSError:
+            continue
+    raise OSError("Segoe UI Emoji was not available.")

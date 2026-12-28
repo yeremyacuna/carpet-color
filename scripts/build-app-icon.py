@@ -14,11 +14,11 @@ def main():
         symbol = approved.convert("RGBA")
     # Ignore low-alpha pixels outside the mark when calculating its visible extent.
     left, top, right, bottom = symbol.getchannel("A").point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
-    symbol = symbol.crop((left - 4, top - 4, right + 4, bottom + 4))
+    symbol = symbol.crop((left - 2, top - 2, right + 2, bottom + 2))
 
     frames = []
     for size in SIZES:
-        padding = max(1, round(size * 0.055))
+        padding = max(1, round(size * 0.035))
         mark = symbol.copy()
         mark.thumbnail((size - 2 * padding,) * 2, Image.Resampling.LANCZOS)
         frame = Image.new("RGBA", (size, size))

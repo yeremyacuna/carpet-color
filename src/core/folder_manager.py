@@ -14,6 +14,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.core.app_state import AppState
 from src.core.icon_generator import FolderIconGenerator
 from src.core.windows_files import (
     ARCHIVE, GENERIC_READ, GENERIC_WRITE, HIDDEN, READONLY, SHARE_READ, SHARE_WRITE, SYSTEM, WRITE_ATTRIBUTES,
@@ -37,22 +38,78 @@ class FolderColorResult:
     folder_path: Path | None = None
     icon_path: Path | None = None
     error: str | None = None
+    changed: bool = False
+    revision: str | None = None
 
 
 class FolderManager:
     @staticmethod
-    def apply_color(folder_path: str, hex_color: str, scale_percent: int = 100) -> FolderColorResult:
+    def apply_color(folder_path: str, hex_color: str, scale_percent: int = 100, *, emoji: str = "") -> FolderColorResult:
         def render(path):
-            FolderIconGenerator.generate(hex_color, path, scale_percent=scale_percent)
+            FolderIconGenerator.generate(hex_color, path, scale_percent=scale_percent, emoji=emoji)
 
-        return FolderManager._change(folder_path, render)
+        return FolderManager._change(folder_path, render, (hex_color, emoji))
 
     @staticmethod
     def restore_folder(folder_path: str) -> FolderColorResult:
         return FolderManager._change(folder_path, None)
 
     @staticmethod
-    def _change(folder_path, render):
+    def undo_folder(folder_path: str, *, expected_revision=None) -> FolderColorResult:
+        return FolderManager._change(folder_path, None, undo=True, expected_revision=expected_revision)
+
+    @staticmethod
+    def rename_folder(folder_path: str, name: str) -> FolderColorResult:
+        try:
+            folder = FolderManager._validate_folder(folder_path)
+            if (not name or name in (".", "..") or name[-1] in (" ", ".")
+                    or len(name.encode("utf-16-le")) > 510
+                    or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+                    or _is_reserved_name(name)):
+                raise ValueError("Choose a name allowed by Windows.")
+            target = folder.with_name(name)
+            if target == folder and target.name == folder.name:
+                return FolderColorResult(True, "Folder name unchanged.", folder)
+            with _folder_lock(folder), ExitStack() as guards:
+                for parent in reversed(folder.parents):
+                    if parent != Path(parent.anchor):
+                        guards.enter_context(checked_handle(parent, directory=True, share=SHARE_READ | SHARE_WRITE))
+                before = identity(validate(folder.lstat(), folder, directory=True))
+                if (folder / STATE_DIR).exists():
+                    raise ValueError("Restore the legacy customization before renaming.")
+                os.rename(folder, target)
+                if identity(validate(target.lstat(), target, directory=True)) != before:
+                    raise OSError("The folder identity changed.")
+            _notify_explorer(target)
+            return FolderColorResult(True, "Folder renamed.", target, changed=True)
+        except (OSError, ValueError) as exc:
+            return FolderColorResult(False, "Could not rename the folder.", error=str(exc))
+
+    @staticmethod
+    def folder_status(folder_path):
+        try:
+            folder = FolderManager._validate_folder(folder_path)
+            journal = _journal_for(folder)
+            if (folder / STATE_DIR).is_dir():
+                return "Legacy customization", None
+            if not (journal / "state.json").is_file():
+                return "Original", None
+            if (journal / "pending.json").exists():
+                return "Needs review", None
+            jid = identity(validate(journal.lstat(), journal, directory=True))
+            state, _ = _load_state(journal / "state.json", jid)
+            if state["active"]:
+                if not _same_snapshot(_snapshot(folder / INI), state["installed"]):
+                    return "Changed outside the app", None
+                return "Applied", state.get("appearance", [None])[0]
+            return "Original", None
+        except FileNotFoundError:
+            return "Moved or removed", None
+        except (OSError, ValueError):
+            return "Unavailable", None
+
+    @staticmethod
+    def _change(folder_path, render, appearance=None, *, undo=False, expected_revision=None):
         restoring = render is None
         action = "restore the folder" if restoring else "apply the icon"
         try:
@@ -61,13 +118,13 @@ class FolderManager:
                 for element in (*reversed(folder.parents), folder):
                     if element != Path(element.anchor):
                         guards.enter_context(checked_handle(element, share=SHARE_READ | SHARE_WRITE, directory=True))
-                icon_path, changed = _change_folder(folder, render)
+                icon_path, changed, revision = _change_folder(folder, render, appearance, undo, expected_revision)
             if changed:
                 _notify_explorer(folder)
             message = "Folder restored." if restoring else "Color applied."
             if not changed:
                 message = "This folder has no changes recorded by Carpet Color."
-            return FolderColorResult(True, message, folder, icon_path)
+            return FolderColorResult(True, message, folder, icon_path, changed=changed, revision=revision)
         except (OSError, ValueError, RuntimeError) as exc:
             return FolderColorResult(False, f"Could not {action}.", error=str(exc))
 
@@ -83,6 +140,12 @@ class FolderManager:
         resolved = target.resolve(strict=True)
         _reject_protected(resolved)
         return resolved
+
+
+
+def _is_reserved_name(name):
+    check = getattr(os.path, "isreserved", None)
+    return check(name) if check else Path(name).is_reserved()
 
 
 def _reject_protected(target):
@@ -129,22 +192,48 @@ def _folder_lock(folder):
         kernel.CloseHandle(mutex)
 
 
-def _change_folder(folder, render):
-    journal = folder / STATE_DIR
-    manifest = journal / "state.json"
+def _journal_for(folder):
+    volume, file_id = identity(validate(folder.lstat(), folder, directory=True))
+    return AppState.default_state_path().parent / "folder-state" / f"{volume:x}-{file_id:x}"
+
+
+def _ensure_storage(path):
+    for component in (*reversed(path.parents), path):
+        if component != Path(component.anchor):
+            try:
+                validate(component.lstat(), component, directory=True)
+            except FileNotFoundError:
+                component.mkdir(exist_ok=True)
+                validate(component.lstat(), component, directory=True)
+
+
+def _change_folder(folder, render, appearance=None, undo=False, expected_revision=None):
+    old = folder / STATE_DIR
+    legacy = old.exists() or old.is_symlink()
+    if legacy and (render is not None or undo):
+        raise ValueError("Restore the legacy customization before applying a new color.")
+    journal = old if legacy else _journal_for(folder)
     created = False
     try:
         journal_id = identity(validate(journal.lstat(), journal, directory=True))
     except FileNotFoundError:
+        if undo:
+            raise ValueError('There is no change to undo for this folder.')
         if render is None:
-            return None, False
+            return None, False, None
+        _ensure_storage(journal.parent)
         journal.mkdir()
         journal_id = identity(validate(journal.lstat(), journal, directory=True))
         created = True
 
     try:
-        with checked_handle(journal, journal_id, share=SHARE_READ | SHARE_WRITE, directory=True):
-            result, inactive = _change_managed(folder, journal, journal_id, render, created)
+        with ExitStack() as guards:
+            if not legacy:
+                for element in reversed(journal.parents):
+                    if element != Path(element.anchor) and not folder.is_relative_to(element):
+                        guards.enter_context(checked_handle(element, share=SHARE_READ | SHARE_WRITE, directory=True))
+            guards.enter_context(checked_handle(journal, journal_id, share=SHARE_READ | SHARE_WRITE, directory=True))
+            result, inactive = _change_managed(folder, journal, journal_id, render, created, legacy, appearance, undo, expected_revision)
     except (OSError, ValueError, RuntimeError):
         if created:
             _dispose_if_empty(journal, journal_id)
@@ -154,12 +243,11 @@ def _change_folder(folder, render):
     return result
 
 
-def _change_managed(folder, journal, journal_id, render, created):
+def _change_managed(folder, journal, journal_id, render, created, legacy, appearance, undo, expected_revision):
     ini = folder / INI
     manifest = journal / "state.json"
     pending_path = journal / "pending.json"
     if created:
-        _set_attrs(journal, _attrs(journal) | HIDDEN)
         previous = {"format": STATE_FORMAT, "journal": journal_id, "revision": "", "active": None,
                     "original": _snapshot(ini), "folder_attrs": _attrs(folder)}
         _write_json(manifest, previous, expected=None)
@@ -170,15 +258,29 @@ def _change_managed(folder, journal, journal_id, render, created):
 
     before = _snapshot(ini)
     initial_attrs = _attrs(folder)
+    if undo:
+        if expected_revision and previous["revision"] != expected_revision:
+            raise ValueError("Folder changed or is unavailable.")
+        if not previous.get("can_undo"):
+            raise ValueError("There is no change to undo for this folder.")
+        appearance = previous.get("undo")
+        if appearance:
+            color, emoji = appearance
+            render = lambda path: FolderIconGenerator.generate(color, path, emoji=emoji)
+    if not legacy and previous.get("revision") and not previous["active"]:
+        _check_snapshot(ini, before, previous.get("original"))
+    manual_removal = bool(previous["active"] and before is None and previous["original"] is None
+                          and render is None and not undo)
     if previous["active"]:
-        _check_snapshot(ini, before, previous["installed"])
+        if not manual_removal:
+            _check_snapshot(ini, before, previous["installed"])
         _check_icon(journal, previous["active"])
     if render is None and not previous["active"]:
-        return (None, False), True
+        return (None, False, None), True
 
     revision = uuid.uuid4().hex
     icon_path = journal / f"icon-{revision}.ico" if render is not None else None
-    transfer = journal / f"ini-{revision}.tmp"
+    transfer = _transfer_path(folder, journal, revision)
     pending = {"format": STATE_FORMAT, "journal": journal_id, "revision": revision,
                "before": before, "folder_attrs": initial_attrs, "new_icon": None, "old_icon": previous["active"]}
     _write_json(pending_path, pending, expected=None)
@@ -186,7 +288,7 @@ def _change_managed(folder, journal, journal_id, render, created):
         if render is None:
             desired = previous["original"]
             desired_attrs = (initial_attrs & ~READONLY) | (previous["folder_attrs"] & READONLY)
-            mode = "edit" if desired is not None else "remove"
+            mode = "edit" if desired is not None else ("missing" if manual_removal else "remove")
         else:
             with icon_path.open("xb"):
                 pass
@@ -196,7 +298,7 @@ def _change_managed(folder, journal, journal_id, render, created):
             with checked_handle(icon_path, icon_id, share=SHARE_READ | SHARE_WRITE):
                 render(icon_path)
             _set_attrs(icon_path, _attrs(icon_path) | HIDDEN | SYSTEM, expected=icon_id)
-            overlay = _overlay(before, f".\\{STATE_DIR}\\{icon_path.name},0")
+            overlay = _overlay(before, f"{icon_path},0")
             if len(overlay) > MAX_INI_BYTES:
                 raise OSError("The new desktop.ini would be too large to customize safely.")
             desired = {"bytes": _encode(overlay), "attrs": (_flags(before) | HIDDEN | SYSTEM) & ~(READONLY | 128)}
@@ -223,7 +325,7 @@ def _change_managed(folder, journal, journal_id, render, created):
             rename_owned(transfer, ini, pending["transfer"])
         elif mode == "remove":
             rename_owned(ini, transfer, before["id"])
-        else:
+        elif mode == "edit":
             _restore_ini(ini, desired, before)
         old_readonly = bool(initial_attrs & READONLY)
         _set_folder_readonly(folder, old_readonly, pending["readonly"])
@@ -235,7 +337,9 @@ def _change_managed(folder, journal, journal_id, render, created):
                 _set_folder_readonly(folder, pending["readonly"], old_readonly)
                 raise
         current = dict(previous, revision=revision, active=pending["new_icon"], installed=_snapshot(ini),
-                       retired=previous["active"], removed_ini=before["id"] if mode == "remove" else None)
+                       retired=previous["active"], removed_ini=before["id"] if mode == "remove" else None,
+                       appearance=appearance if render is not None else None,
+                       undo=previous.get("appearance"), can_undo=not (undo or legacy or manual_removal))
         _write_json(manifest, current, expected=manifest_snapshot)
     except (OSError, ValueError, RuntimeError) as exc:
         try:
@@ -248,7 +352,13 @@ def _change_managed(folder, journal, journal_id, render, created):
         _recover(folder, journal, current, pending_path)
     except OSError:
         pass  # Keep the committed journal for a later cleanup attempt.
-    return (icon_path, True), not current["active"]
+    return (icon_path, True, revision if current["can_undo"] else None), not current["active"] and not current.get("can_undo")
+
+
+def _transfer_path(folder, journal, revision):
+    if journal == folder / STATE_DIR:
+        return journal / f"ini-{revision}.tmp"
+    return folder / f".carpet-color-{revision}.tmp"
 
 
 def _check_icon(journal, record):
@@ -280,7 +390,7 @@ def _recover(folder, journal, state, pending_path):
     elif pending["old_icon"] != state["active"]:
         raise OSError("The recovery journal no longer matches Carpet Color's records.")
     ini = folder / INI
-    transfer = journal / f"ini-{pending['revision']}.tmp"
+    transfer = _transfer_path(folder, journal, pending["revision"])
     if not committed and "after" in pending:
         current = _snapshot(ini)
         after = pending["after"]
@@ -314,7 +424,7 @@ def _dispose_if_empty(journal, journal_id):
             entries = set(journal.iterdir())
             if entries == {manifest}:
                 state, manifest_snapshot = _load_state(manifest, journal_id)
-                if state["active"]:
+                if state["active"] or state.get("can_undo"):
                     return
                 _unlink_owned(manifest, manifest_snapshot["id"])
             elif entries:
@@ -360,7 +470,7 @@ def _load_state(path, journal_id, *, pending=False):
         if pending and "transfer" in state and not _valid_id(state["transfer"]):
             raise ValueError
         if pending and "after" in state:
-            if state["mode"] not in ("edit", "create", "remove") or type(state["readonly"]) is not bool:
+            if state["mode"] not in ("edit", "create", "remove", "missing") or type(state["readonly"]) is not bool:
                 raise ValueError
             if state["mode"] == "create" and state["after"]["id"] != state["transfer"]:
                 raise ValueError
@@ -536,5 +646,6 @@ def _notify_explorer(folder):
     notify = ctypes.windll.shell32.SHChangeNotify
     notify.argtypes = (wintypes.LONG, wintypes.UINT, wintypes.LPCWSTR, wintypes.LPCWSTR)
     notify.restype = None
-    notify(0x00002000, 0x1005, str(folder), None)  # SHCNE_UPDATEITEM
-    notify(0x00001000, 0x1005, str(folder.parent), None)  # SHCNE_UPDATEDIR
+    notify(0x00000800, 0x2005, str(folder), None)  # SHCNE_ATTRIBUTES
+    notify(0x00002000, 0x2005, str(folder), None)  # SHCNE_UPDATEITEM
+    notify(0x00001000, 0x2005, str(folder.parent), None)  # SHCNE_UPDATEDIR
