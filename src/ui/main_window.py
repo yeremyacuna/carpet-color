@@ -497,7 +497,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
 
     def _update_drop_target(self):
         enabled = self.dnd_available and self.prefs.enable_drag_drop
-        self.drop_text.configure(text=self.tr("Drag and drop folders here" if enabled else "Choose or drop folders"))
+        self.drop_text.configure(text=self.tr("Drag and drop folders here" if enabled else "Choose folders with Browse"))
         if not self.dnd_available:
             return
         for widget in (self.drop, *self.drop.winfo_children()):
@@ -574,7 +574,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
                 self.selected[key] = Selection(target, key)
                 accepted += 1
             except (OSError, ValueError) as error:
-                rejected.append((Path(path).name, error_text(self.prefs.language, str(error))))
+                rejected.append((Path(path).name, str(error), True))
         if rejected:
             self._last_results = rejected
             self._render_results()
@@ -835,13 +835,13 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             for target, result, message, record in future.result():
                 if result is None or not result.success:
                     failures = True
-                    detail = self.tr(message) if result is None else error_text(self.prefs.language, result.error or message)
-                    result_lines.append((target.path.name, detail))
+                    detail = message if result is None else result.error or message
+                    result_lines.append((target.path.name, detail, result is not None))
                     if record:
                         next_batch.append(record)
                     continue
                 current = result.folder_path or target.path
-                result_lines.append((current.name, self.tr(result.message)))
+                result_lines.append((current.name, result.message, False))
                 if action in ("apply", "restore", "rename") and result.changed:
                     item = {"path": str(current), "id": target.identity, "action": action}
                     if action == "rename":
@@ -863,7 +863,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             self._save()
         except (OSError, ValueError, RuntimeError) as error:
             failures = True
-            result_lines.append((self.tr("Results"), error_text(self.prefs.language, str(error))))
+            result_lines.append(("", str(error), True))
         self._last_results = result_lines
         self._render_results()
         self._render_targets()
@@ -879,8 +879,9 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             card.grid_remove()
             return
         self._label(card, self.tr("Results"), 15, True).grid(row=0, column=0, sticky="ew", padx=12, pady=(6, 3))
-        for row, (name, status) in enumerate(self._last_results, start=1):
-            self._label(card, f"{name}\n{status}", 13, text_color=MUTED, wraplength=295).grid(
+        for row, (name, status, is_error) in enumerate(self._last_results, start=1):
+            message = error_text(self.prefs.language, status) if is_error else self.tr(status)
+            self._label(card, f"{name}\n{message}" if name else message, 13, text_color=MUTED, wraplength=295).grid(
                 row=row, column=0, padx=12, pady=4, sticky="ew"
             )
 

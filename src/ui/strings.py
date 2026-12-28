@@ -59,6 +59,19 @@ ES = {
     "Select one or more folders.": "Selecciona una o más carpetas.",
     "Folder changed or is unavailable.": "La carpeta cambió o no está disponible.",
     "The operation could not be completed safely.": "La operación no se pudo completar de forma segura.",
+    "Choose folders with Browse": "Selecciona carpetas con Buscar carpeta",
+    "Select at most 50 folders.": "Selecciona como máximo 50 carpetas.",
+    "Select a folder first.": "Primero selecciona una carpeta.",
+    "The folder identity changed.": "La carpeta cambió de identidad.",
+    "The folder is busy. Try again in a moment.": "La carpeta está ocupada. Vuelve a intentarlo en un momento.",
+    "Restore the legacy customization before renaming.": "Restaura la personalización anterior antes de renombrar.",
+    "Folder attributes changed during the operation. The current attributes were preserved.":
+        "Los atributos de la carpeta cambiaron durante la operación. Se conservaron los atributos actuales.",
+    "The recovery journal no longer matches Carpet Color's records.":
+        "El diario de recuperación ya no coincide con los registros de Carpet Color.",
+    "The committed recovery journal no longer matches Carpet Color's records.":
+        "El diario de recuperación confirmado ya no coincide con los registros de Carpet Color.",
+    "Segoe UI Emoji was not available.": "La fuente Segoe UI Emoji no está disponible.",
     "previous": "anterior",
 }
 

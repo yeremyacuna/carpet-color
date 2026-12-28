@@ -77,6 +77,9 @@ class AppState:
                     setattr(self.settings, option, value)
         history = data.get("history")
         if isinstance(history, list):
+            self.history.clear()
+            seen_paths = set()
+            seen_ids = set()
             for entry in history:
                 if len(self.history) >= self.settings.max_history_items:
                     break
@@ -87,8 +90,16 @@ class AppState:
                         color = normalize_hex_color(entry["color"])
                     except IconGenerationError:
                         continue
+                    path = os.path.normcase(os.path.normpath(entry["path"]))
+                    folder_id = entry.get("folder_id")
+                    folder_id = folder_id if isinstance(folder_id, str) else ""
+                    if path in seen_paths or (folder_id and folder_id in seen_ids):
+                        continue
                     self.history.append(HistoryEntry(entry["path"], entry["name"], color,
-                                                     entry["icon_type"], entry["updated_at"], str(entry.get("folder_id", ""))))
+                                                     entry["icon_type"], entry["updated_at"], folder_id))
+                    seen_paths.add(path)
+                    if folder_id:
+                        seen_ids.add(folder_id)
         colors = data.get("recent_colors")
         if isinstance(colors, list):
             for value in colors:
