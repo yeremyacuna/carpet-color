@@ -83,6 +83,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         self.preview_color = "#3B82F6"
         self.emoji = ""
         self._compact = None
+        self._stack_actions = False
         self._preview_job = self._resize_job = self._drop_job = None
         self._job = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="CarpetColor")
@@ -457,11 +458,12 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         width = max(220, logical - (270 if not compact else 56))
         self.status.configure(wraplength=width)
         if dashboard:
-            stack_actions = logical < 440
+            self._stack_actions = logical < 440
             for index, button in enumerate((self.apply, self.restore, self.undo)):
-                button.grid_configure(row=index if stack_actions else 0, column=0 if stack_actions else index,
-                                      columnspan=3 if stack_actions else 1)
-            self.cancel.grid_configure(row=3 if stack_actions else 1)
+                button.grid_configure(row=index if self._stack_actions else 0, column=0 if self._stack_actions else index,
+                                      columnspan=3 if self._stack_actions else 1)
+            if self._job is not None:
+                self.cancel.grid_configure(row=3 if self._stack_actions else 1)
             self.buttons.grid(row=3, column=0, padx=14, pady=(0, 7), sticky="ew")
             if self._last_results:
                 self.result_card.grid(row=4, column=0, padx=14, pady=(0, 12), sticky="ew")
@@ -757,9 +759,11 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
             (self.browse, True),
         ):
             widget.configure(state="normal" if enabled and not busy else "disabled")
-        self.cancel.grid() if busy else self.cancel.grid_remove()
         if busy:
+            self.cancel.grid(row=3 if self._stack_actions else 1)
             self.cancel.configure(state="normal")
+        else:
+            self.cancel.grid_remove()
 
     def _rename(self):
         if len(self.selected) != 1:
