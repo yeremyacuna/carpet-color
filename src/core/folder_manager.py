@@ -16,6 +16,7 @@ from pathlib import Path
 
 from src.core.app_state import AppState
 from src.core.icon_generator import FolderIconGenerator
+from src.core.shell_customization import refresh_owned_icon
 from src.core.windows_files import (
     ARCHIVE, GENERIC_READ, GENERIC_WRITE, HIDDEN, READONLY, SHARE_READ, SHARE_WRITE, SYSTEM, WRITE_ATTRIBUTES,
     checked_handle, identity, rename_owned, set_handle_attrs, unlink_owned as _unlink_owned, validate,
@@ -279,6 +280,7 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
     if render is None and not previous["active"]:
         return (None, False, None), True
 
+    owned_settings = render is not None and previous["original"] is None
     revision = uuid.uuid4().hex
     icon_path = folder / f"icon-{revision}.ico" if render is not None else None
     transfer = _transfer_path(folder, journal, revision)
@@ -299,10 +301,12 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
             with checked_handle(icon_path, icon_id, share=SHARE_READ | SHARE_WRITE):
                 render(icon_path)
             _set_attrs(icon_path, _attrs(icon_path) | HIDDEN | SYSTEM, expected=icon_id)
-            overlay = _overlay(before, f".\\{icon_path.name},0")
+            resource = f".\\{icon_path.name}"
+            overlay = _overlay(before, resource + ",0")
             if len(overlay) > MAX_INI_BYTES:
                 raise OSError("The new desktop.ini would be too large to customize safely.")
-            desired = {"bytes": _encode(overlay), "attrs": (_flags(before) | HIDDEN | SYSTEM) & ~(READONLY | 128)}
+            ini_attrs = (_flags(before) | HIDDEN | SYSTEM) & ~(READONLY | 128)
+            desired = {"bytes": _encode(overlay), "attrs": ini_attrs}
             desired_attrs = initial_attrs | READONLY
             mode = "edit" if before is not None else "create"
 
@@ -337,6 +341,17 @@ def _change_managed(folder, journal, journal_id, render, created, legacy, appear
             except OSError:
                 _set_folder_readonly(folder, pending["readonly"], old_readonly)
                 raise
+        if owned_settings:
+            expected = dict(desired, id=before["id"]) if mode == "edit" else desired
+            pending["shell_refresh"] = True
+            _update_pending(pending_path, pending)
+            with checked_handle(ini, expected["id"], share=SHARE_READ | SHARE_WRITE):
+                _check_snapshot(ini, _snapshot(ini), expected)
+                refresh_owned_icon(folder, resource)
+                actual = _snapshot(ini)
+                _check_snapshot(ini, actual, _native_snapshot(expected, actual))
+                if actual["attrs"] != expected["attrs"]:
+                    _set_attrs(ini, expected["attrs"], expected=expected["id"])
         current = dict(previous, revision=revision, active=pending["new_icon"], installed=_snapshot(ini),
                        retired=previous["active"], removed_ini=before["id"] if mode == "remove" else None,
                        appearance=appearance if render is not None else None,
@@ -403,6 +418,8 @@ def _recover(folder, journal, state, pending_path):
         after = pending["after"]
         if not _same_snapshot(current, before):
             candidate = dict(after, id=before["id"]) if pending["mode"] == "edit" else after
+            if pending.get("shell_refresh") and pending["mode"] in ("create", "edit"):
+                candidate = _native_snapshot(candidate, current)
             _check_snapshot(ini, current, candidate)
             if pending["mode"] == "edit":
                 _restore_ini(ini, before, current)
@@ -475,6 +492,8 @@ def _load_state(path, journal_id, *, pending=False):
                     raise ValueError
         if type(state["folder_attrs"]) is not int:
             raise ValueError
+        if pending and "shell_refresh" in state and (state["shell_refresh"] is not True or not state["new_icon"]):
+            raise ValueError
         if pending and "transfer" in state and not _valid_id(state["transfer"]):
             raise ValueError
         if pending and "after" in state:
@@ -505,6 +524,13 @@ def _snapshot_stream(path, stream):
         raise OSError(f"{path.name} is too large to customize safely.")
     return {"bytes": _encode(stream.read(limit + 1)), "attrs": info.st_file_attributes, "id": identity(info),
             "atime": info.st_atime_ns, "mtime": info.st_mtime_ns}
+
+
+def _native_snapshot(expected, actual):
+    # The Shell can clear Archive while rewriting the same IconResource value.
+    if actual is not None and actual["attrs"] == expected["attrs"] & ~ARCHIVE:
+        return dict(expected, attrs=actual["attrs"])
+    return expected
 
 
 def _same_snapshot(current, expected):

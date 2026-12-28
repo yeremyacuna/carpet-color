@@ -388,6 +388,29 @@ class WindowsTests(unittest.TestCase):
         self.assertTrue(active.icon_path.is_file())
 
 
+    def test_shell_refresh_archive_flag_is_covered_by_recovery(self):
+        def interrupt(_folder, _resource):
+            fm._set_attrs(self.ini, fm._attrs(self.ini) & ~fm.ARCHIVE)
+            raise SystemExit("Simulated interruption after the native refresh")
+
+        initial_attrs = fm._attrs(self.folder)
+        with patch.object(fm, "refresh_owned_icon", side_effect=interrupt):
+            with self.assertRaises(SystemExit):
+                fm.FolderManager.apply_color(str(self.folder), "#3B82F6")
+        self.assertTrue((fm._journal_for(self.folder) / "pending.json").exists())
+        self.restore()
+        self.assertEqual(list(self.folder.iterdir()), [])
+        self.assertEqual(fm._attrs(self.folder), initial_attrs)
+
+    def test_native_refresh_leaves_preexisting_ini_to_transaction_handler(self):
+        original = b"[.ShellClassInfo]\r\nInfoTip=Keep this configuration\r\n"
+        self.ini.write_bytes(original)
+        with patch.object(fm, "refresh_owned_icon") as native:
+            self.apply("#3B82F6")
+        native.assert_not_called()
+        self.restore()
+        self.assertEqual(self.ini.read_bytes(), original)
+
     def test_native_only_repeat_undo_and_manual_cleanup(self):
         user = self.folder / "User file.txt"
         user.write_bytes(b"fixture")

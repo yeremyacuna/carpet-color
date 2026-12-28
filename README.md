@@ -236,6 +236,7 @@ carpet-color/
 │   │   ├── explorer_menu.py
 │   │   ├── icon_generator.py
 │   │   ├── palette.py
+│   │   ├── shell_customization.py
 │   │   └── windows_files.py
 │   ├── ui/
 │   │   ├── __init__.py
@@ -258,6 +259,7 @@ carpet-color/
 - The app configures Windows through `desktop.ini` and stores one hidden ICO beside it so Explorer can load it. The recovery journal stays in local app data. Restore verifies file identity and preserves unrelated contents and attributes. If you remove an app-created `desktop.ini` manually, use Restore to remove the remaining app-owned icon.
 - If the app detects external changes or a collision with a reserved path, it preserves the current files and reports the conflict. Earlier development journals remain intact and require review before reuse.
 - Explorer integration is optional. On Windows 11 the portable app adds its command under **Show more options**. Disable it from Settings before moving or removing the executable.
+- Carpet Color signals Explorer after every successful change. When Carpet Color created desktop.ini, it also asks Windows to reload that folder's icon. If a view stays stale, press F5 in that view.
 - The target is Windows 11. Windows 10 compatibility remains unverified.
 
 
