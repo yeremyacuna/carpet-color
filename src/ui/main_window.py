@@ -165,7 +165,8 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         button = self._button(parent, label, command, primary=primary,
                               width=48 if compact else (57 if bottom else 183),
                               height=47 if bottom else 38, anchor="center" if compact or bottom else "w",
-                              font=self._font(11 if bottom else 15, bold=True))
+                              font=self._font(11 if bottom else 15, bold=True),
+                              corner_radius=6 if bottom else 11, border_spacing=2)
         button.grid(row=row, column=column, sticky="ew", padx=3 if bottom else 9, pady=4)
         if compact:
             self._tooltip(button, help_text)
