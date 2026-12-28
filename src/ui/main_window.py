@@ -96,6 +96,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         self._motion_off = windows_reduced_motion()
         self._motion_tick = 0
         self._drag_active = False
+        self._building_shell = False
         self.hex_var = ctk.StringVar(value=self.preview_color)
         self.rgb_vars = [ctk.StringVar(value=str(x)) for x in ImageColor.getrgb(self.preview_color)]
         self.status_var = ctk.StringVar()
@@ -116,6 +117,10 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         return translate(self.prefs.language, key)
 
     def _build_shell(self):
+        self._building_shell = True
+        if self._resize_job is not None:
+            self.after_cancel(self._resize_job)
+            self._resize_job = None
         for item in self.winfo_children():
             item.destroy()
         self.grid_columnconfigure(1, weight=1)
@@ -131,7 +136,8 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         self._build_pages()
         self._announce(self._message, self._message_color, is_error=self._message_is_error)
         self._compact = None
-        self.after_idle(self._layout)
+        self._building_shell = False
+        self._resize_job = self.after_idle(self._layout)
 
     def _navigation(self):
         collapsed = self.prefs.sidebar_collapsed
@@ -413,13 +419,17 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper if TkinterDnD else object):
         self.workspace._parent_canvas.yview_moveto(0)
 
     def _schedule_layout(self, event):
-        if event.widget is self:
+        if event.widget is self and not self._building_shell:
             if self._resize_job is not None:
                 self.after_cancel(self._resize_job)
             self._resize_job = self.after(55, self._layout)
 
     def _layout(self):
-        self._resize_job = None
+        if self._resize_job is not None:
+            self.after_cancel(self._resize_job)
+            self._resize_job = None
+        if self._building_shell:
+            return
         scale = self.workspace._get_widget_scaling()
         logical = self.winfo_width() / scale
         compact = logical < 850
