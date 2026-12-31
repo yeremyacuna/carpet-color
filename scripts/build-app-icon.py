@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image
 
 
-SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+SIZES = (16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 128, 256)
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 
 
@@ -18,7 +18,7 @@ def main():
 
     frames = []
     for size in SIZES:
-        padding = max(1, round(size * 0.055))
+        padding = round(size * 0.022)
         mark = symbol.copy()
         mark.thumbnail((size - 2 * padding,) * 2, Image.Resampling.LANCZOS)
         frame = Image.new("RGBA", (size, size))

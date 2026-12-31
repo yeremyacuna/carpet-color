@@ -108,9 +108,9 @@ def unlink_owned(path, expected, *, directory=False):
         return
 
 
-def rename_owned(source, destination, expected):
+def rename_owned(source, destination, expected, *, directory=False):
     """Rename the checked object without replacing anything at the destination."""
-    with checked_handle(source, expected, access=DELETE | READ_ATTRIBUTES) as descriptor:
+    with checked_handle(source, expected, access=DELETE | READ_ATTRIBUTES, directory=directory) as descriptor:
         encoded = str(destination).encode("utf-16-le")
         buffer = ctypes.create_string_buffer(RenameInfo.name.offset + len(encoded) + ctypes.sizeof(wintypes.WCHAR))
         info = RenameInfo.from_buffer(buffer)

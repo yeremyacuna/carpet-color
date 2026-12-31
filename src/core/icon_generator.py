@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import re
 import struct
 import sys
@@ -9,7 +10,7 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageColor
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 
 HEX_COLOR_RE = re.compile(r"#?[0-9a-fA-F]{6}")
@@ -110,6 +111,31 @@ def _windows_folder_frames() -> dict[int, Image.Image]:
     raise IconGenerationError("The default folder artwork could not be read from Windows.")
 
 
+EMOJI = ("", "⭐", "♥", "☀", "☕", "⚡", "♫", "✈", "☘", "⚽")
+
+
+@lru_cache(maxsize=16)
+def _render(color, size, emoji):
+    base = FolderIconGenerator.load_base_image(size)
+    image = FolderIconGenerator._tint(base, color)
+    if emoji:
+        if emoji not in EMOJI:
+            raise IconGenerationError("Unsupported emoji.")
+        font = ImageFont.truetype(str(Path(os.environ["WINDIR"]) / "Fonts/seguiemj.ttf"), max(6, size // 3))
+        ImageDraw.Draw(image).text((size / 2, size * .59), emoji, font=font, anchor="mm", fill="#FFFFFF",
+                                   stroke_width=max(1, size // 90), stroke_fill="#0B1437")
+        image.putalpha(base.getchannel("A"))
+    return image
+
+
+@lru_cache(maxsize=8)
+def _ico(color, emoji):
+    frames = [_render(color, size, emoji) for size in ICON_SIZES]
+    stream = BytesIO()
+    frames[-1].save(stream, format="ICO", sizes=[frame.size for frame in frames], append_images=frames[:-1])
+    return stream.getvalue()
+
+
 class FolderIconGenerator:
     @staticmethod
     def load_base_image(size: int = 256) -> Image.Image:
@@ -117,23 +143,25 @@ class FolderIconGenerator:
         if size in frames:
             return frames[size].copy()
         source_size = min((edge for edge in frames if edge > size), default=max(frames))
+        if source_size < size:
+            raise IconGenerationError("The native folder resource is too small.")
         return frames[source_size].resize((size, size), Image.Resampling.LANCZOS)
 
     @staticmethod
-    def preview(hex_color: str) -> Image.Image:
-        return FolderIconGenerator._tint(FolderIconGenerator.load_base_image(), normalize_hex_color(hex_color))
+    def preview(hex_color: str, emoji="", size=256) -> Image.Image:
+        return _render(normalize_hex_color(hex_color), size, emoji).copy()
 
     @staticmethod
     def generate(hex_color: str, output_path: Path, base_image_path: Path | None = None,
-                 scale_percent: int = 100) -> Path:
+                 scale_percent: int = 100, *, emoji="") -> Path:
         """Render fixed Explorer sizes, with native frames where the shell supplies them."""
         color = normalize_hex_color(hex_color)
         if scale_percent != 100:
             raise IconGenerationError("Folder icons use the original Windows scale.")
         frames = []
         if base_image_path is None:
-            for size in ICON_SIZES:
-                frames.append(FolderIconGenerator._tint(FolderIconGenerator.load_base_image(size), color))
+            output_path.write_bytes(_ico(color, emoji))
+            return output_path
         else:
             with Image.open(base_image_path) as source:
                 source = source.convert("RGBA")

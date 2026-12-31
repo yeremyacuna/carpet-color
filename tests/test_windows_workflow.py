@@ -33,6 +33,10 @@ class WindowsTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(os.environ["CARPET_COLOR_TEST_ROOT"]) / f"Árbol 日本語 {uuid.uuid4().hex[:10]}"
         self.folder.mkdir()
+        (self.folder.parent / 'local').mkdir(exist_ok=True)
+        local = patch.dict(os.environ, LOCALAPPDATA=str(self.folder.parent / "local"))
+        local.start()
+        self.addCleanup(local.stop)
         self.ini = self.folder / fm.INI
 
     def apply(self, color="#3B82F6"):
@@ -140,7 +144,7 @@ class WindowsTests(unittest.TestCase):
 
         with patch.object(fm, "_restore_ini", side_effect=interrupted), self.assertRaises(KeyboardInterrupt):
             fm.FolderManager.apply_color(str(self.folder), "#0EA5E9")
-        self.assertTrue((self.folder / fm.STATE_DIR / "pending.json").exists())
+        self.assertTrue((fm._journal(self.folder) / "pending.json").exists())
         repeated = self.apply("#14B8A6")
         self.assertNotEqual(first.icon_path, repeated.icon_path)
         self.assertEqual(list(repeated.icon_path.parent.glob("*.ico")), [repeated.icon_path])
@@ -194,7 +198,7 @@ class WindowsTests(unittest.TestCase):
             results = list(pool.map(lambda color: fm.FolderManager.apply_color(str(self.folder), color),
                                     ("#3B82F6", "#14B8A6")))
         self.assertTrue(all(result.success for result in results), results)
-        journal = self.folder / fm.STATE_DIR
+        journal = self.folder
         self.assertEqual(len(list(journal.glob("*.ico"))), 1)
         self.restore()
 
@@ -377,7 +381,7 @@ class WindowsTests(unittest.TestCase):
 
     def test_foreign_pending_file_is_left_intact(self):
         active = self.apply()
-        pending = active.icon_path.with_name("pending.json")
+        pending = fm._journal(self.folder) / "pending.json"
         pending.write_bytes(b'{"format":"unrelated record"}')
         fm._set_attrs(pending, fm._attrs(pending) | fm.HIDDEN | fm.READONLY)
         flags = fm._attrs(pending)

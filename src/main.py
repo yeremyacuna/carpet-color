@@ -1,29 +1,34 @@
 import sys
 from pathlib import Path
 
-# 1. Resolución de Rutas (Vital para PyInstaller)
-# Calculamos la ruta absoluta de la raíz del proyecto para que Python siempre 
-# encuentre la carpeta 'src', sin importar desde dónde se ejecute el programa.
-project_root = Path(__file__).resolve().parent.parent
-sys.path.append(str(project_root))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-# 2. Importación de la Interfaz
-from src.ui.main_window import MainWindow
 
 def main():
-    """
-    Función principal de arranque.
-    """
-    # Instanciamos el objeto de nuestra ventana principal
-    app = MainWindow()
-    
-    # Iniciamos el 'Event Loop'. Esto mantiene la ventana de la aplicación 
-    # abierta y escuchando los clics del usuario.
-    app.mainloop()
+    if len(sys.argv) > 1:
+        from src.core.app_state import AppState
+        from src.core.folder_manager import FolderManager
+        from src.core.palette import PALETTE
 
-# 3. Bloque de Ejecución Segura
-# Esta es una regla de oro en Python: asegura que la función main() 
-# solo se ejecute si este archivo se abre directamente, y no si es 
-# importado accidentalmente por otro script.
+        if len(sys.argv) != 4 or sys.argv[1] != "--color" or sys.argv[2] not in {c[2] for c in PALETTE}:
+            return 2
+        state = AppState()
+        result = FolderManager.apply_color(sys.argv[3], sys.argv[2])
+        if result.success:
+            state.record_color_application(result.folder_path, sys.argv[2])
+            return 0
+        import ctypes
+        message = "No se pudo cambiar el color. Revisa la carpeta y los permisos." if (
+            state.settings.language == "es") else "Could not change the color. Check the folder and permissions."
+        ctypes.windll.user32.MessageBoxW(None, message, "Carpet Color", 16)
+        return 1
+
+    from src.ui.main_window import MainWindow
+
+    MainWindow().mainloop()
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

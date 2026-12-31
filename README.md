@@ -42,6 +42,8 @@ A Windows 11 desktop app for recoloring the standard File Explorer folder icon.
 <a id="overview"></a>
 ## 📋 Overview
 
+The screenshots and workflow below describe the development branch. The download links point to the earlier v2.0.1 release. See the [Windows verification report](docs/verification.md) for the current Explorer refresh limitation.
+
 **Carpet Color** makes folders easier to identify at a glance. Choose a folder, pick a Color Fold preset or enter a HEX value, and preview the result before applying it.
 
 Folder icons use the artwork supplied by the installed Windows shell, preserving its silhouette and transparency at Explorer sizes. The Color Fold symbol identifies the app in the window and on the executable.
@@ -51,11 +53,13 @@ Folder icons use the artwork supplied by the installed Windows shell, preserving
 ## ✨ Features
 
 - **Folder selection** through the Windows folder picker or drag and drop.
-- **Nine Color Fold presets** and custom six-digit HEX colors.
+- **30 named Color Fold presets**, an HSV picker, synchronized HEX and RGB, and named favorites.
 - **Live preview** using the same rendering as the multi-resolution ICO.
-- **Reapply or restore** with a recovery journal and preservation of earlier folder settings.
+- **Batch apply, restore and session undo** with a local recovery journal and preservation of earlier folder settings.
 - **Light, Dark, and System themes** with UI scales of 90%, 100%, 110%, and 125%.
-- **Recent colors and optional local folder history** in History and settings.
+- **English and Spanish** with a collapsible sidebar, compact navigation and reduced motion.
+- **Recent colors and optional local folder history** in Recents.
+- **Optional classic Explorer menu** for the portable build, with nine shared presets.
 
 
 <a id="preview"></a>
@@ -144,7 +148,7 @@ The packaged executable includes Python and the required desktop dependencies.
 #### Prerequisites
 
 - Windows 11.
-- Python 3.10 or newer installed and available from the terminal.
+- Python 3.13 x64 with Tcl/Tk. The pinned Pillow version supports Python 3.10 through 3.13.
 - Git.
 
 #### Clone and Install
@@ -157,7 +161,7 @@ git clone https://github.com/yeremyacuna/carpet-color.git
 cd carpet-color
 
 # 2. Create a virtual environment
-py -m venv .venv
+py -3.13 -m venv .venv
 
 # 3. Activate the environment
 .\.venv\Scripts\Activate.ps1
@@ -191,18 +195,25 @@ To regenerate the application ICO from the approved symbol, run `.\.venv\Scripts
 
 The script creates a new build directory under `dist\`. The executable is in that build directory’s `dist\` subdirectory.
 
-To run the tests, set `CARPET_COLOR_TEST_ROOT` to a new directory for disposable fixtures and run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
+Run the Windows tests with a fresh directory for disposable fixtures.
+
+```powershell
+$env:CARPET_COLOR_TEST_ROOT = Join-Path $env:TEMP ([guid]::NewGuid())
+New-Item -ItemType Directory $env:CARPET_COLOR_TEST_ROOT
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
 <a id="using-the-app"></a>
 ## 🖱️ Using the App
 
-1. Open Carpet Color and select a folder with **Browse Folder** or drag it into the drop area.
-2. Choose a preset or enter a six-digit HEX color. Select **Preview** to normalize and confirm the value.
-3. Select **Apply Color**. If Explorer still shows a cached icon, press **F5** in the Explorer window.
-4. Select **Restore Folder** to return to the previous folder customization.
+1. Select folders with **Browse** or drag them onto the dashboard. Browse adds one folder at a time. Review the list below the palette and remove any unwanted targets.
+2. Pick a swatch, adjust hue, saturation and brightness, or enter HEX or RGB. **Save** adds a named favorite. An emoji is optional.
+3. Select **Apply color**. The status reports completed file operations. Explorer can retain the default icon even after F5 on the tested Windows 11 build.
+4. Use **Undo** for the last batch in this session or **Restore** for the original customization. A manual deletion of an app-created desktop.ini requires Restore to remove the remaining owned icon and read-only flag.
+5. Use the folder options menu to copy a path or explicitly rename the folder. Renaming may break links and clears session undo.
+6. In **Settings**, choose English or Spanish, theme, scale and motion preferences. Ctrl +, Ctrl − and Ctrl + mouse wheel change zoom. Ctrl 0 resets it. Alt 1–4 switches views.
 
-Use **History and settings** to reuse colors and folders, copy the selected path, or change history and drag-and-drop preferences.
-
+In the portable EXE, enable **Explorer menu** to register a per-user cascade under **Show more options**. Disable it before moving the executable. Clear **Recents** to remove history and recent colors without changing folders or favorites.
 
 <a id="project-structure"></a>
 ## 🗂️ Project Structure
@@ -234,13 +245,19 @@ carpet-color/
 │   │   ├── app_state.py
 │   │   ├── folder_manager.py
 │   │   ├── icon_generator.py
+│   │   ├── menu.py
+│   │   ├── palette.py
 │   │   └── windows_files.py
 │   ├── ui/
 │   │   ├── __init__.py
+│   │   ├── controls.py
 │   │   └── main_window.py
 │   └── main.py
 ├── tests/
+│   ├── test_candidate.py
 │   └── test_windows_workflow.py
+├── docs/
+│   └── verification.md
 ├── LICENSE
 ├── README.md
 └── requirements.txt
@@ -251,15 +268,15 @@ carpet-color/
 ## 🔒 Safety and Current Limitations
 
 - Select a regular folder you can write to. Volume roots, Windows system locations, and paths that traverse links or reparse points are protected.
-- The app saves the previous `desktop.ini` settings and uses a per-folder recovery journal. Restore checks the identity of its files and preserves unrelated contents and attributes.
+- New customizations keep one hidden ICO and desktop.ini in the target. Recovery records live under %LOCALAPPDATA%\Carpet Color\recovery, keyed by volume and folder identity. Existing v2 journals remain supported. Restore checks the identity of its files and preserves unrelated contents and attributes.
 - If the app detects external changes or a collision with a reserved path, it preserves the current files and reports the conflict. Earlier development journals remain intact and require review before reuse.
-- The target is Windows 11. Windows 10 compatibility remains unverified.
+- The target is Windows 11. Windows 10 compatibility remains unverified. On Windows 11 26H2 build 26300.10248 the open Explorer view failed to display the new color within two seconds. See the verification report before distributing this build.
 
 
 <a id="distribution"></a>
 ## 📦 Distribution
 
-The [v2.0.1 release](https://github.com/yeremyacuna/carpet-color/releases/tag/v2.0.1) provides the standalone Windows 11 x64 EXE, a ZIP with the executable, license and quick-start instructions, and SHA-256 checksums. The release is verified on Windows 11 25H2 x64; Windows 10 is not yet verified.
+The [v2.0.1 release](https://github.com/yeremyacuna/carpet-color/releases/tag/v2.0.1) provides the standalone Windows 11 x64 EXE, a ZIP with the executable, license and quick-start instructions, and SHA-256 checksums. That release was verified on Windows 11 25H2 x64; Windows 10 is not yet verified.
 
 
 <a id="license"></a>
