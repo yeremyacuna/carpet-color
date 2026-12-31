@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageChops
 
-from src.core import menu, shell
+from src.core import integration, menu, shell
 from src.core.app_state import AppState, SCALE_OPTIONS
 from src.core.folder_manager import FolderManager as F, _journal, _unlink_owned, _set_attrs, _attrs, SYSTEM
 from src.core.icon_generator import FolderIconGenerator as Icons, _ico, _render
@@ -153,6 +153,41 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(Icons.preview(color, size=48).size, (48, 48))
         self.assertLessEqual(_render.cache_info().currsize, 16)
         self.assertLessEqual(_ico.cache_info().currsize, 8)
+
+    def test_user_startup_ownership_and_removal(self):
+        key = "Software\\CarpetColorTest-" + uuid.uuid4().hex
+        with patch.object(integration, "RUN_KEY", key), patch.object(sys, "frozen", True, create=True):
+            try:
+                integration.set_startup(True)
+                self.assertTrue(integration.startup_enabled())
+                with patch.object(sys, "executable", str(self.root / "another.exe")):
+                    self.assertFalse(integration.startup_enabled())
+                    with self.assertRaises(FileExistsError):
+                        integration.set_startup(False)
+                integration.set_startup(False)
+                self.assertIsNone(integration.startup_command())
+            finally:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+    def test_about_and_reduced_motion(self):
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.update()
+        for language, title in (("es", "Acerca de"), ("en", "About")):
+            window.preference("language", language)
+            window.navigate(3)
+            self.assertIn("startup", window.body.actions)
+            window.body.actions["about"][0]()
+            self.assertEqual(window.heading, title)
+            self.assertIn("license", window.body.actions)
+            window.body.actions["back"][0]()
+            self.assertEqual(window.page, 3)
+        window.preference("reduced_motion", True)
+        window.navigate(0)
+        window.select("#14B8A6")
+        window.flash_drop("good")
+        self.assertEqual(window.animations, {})
+        self.assertEqual(window.body.itemcget(window.drop_shape, "outline").lower(), window.theme["line"].lower())
 
     def test_menu_registration_and_foreign_entry(self):
         key = "Software\\CarpetColorTest-" + uuid.uuid4().hex

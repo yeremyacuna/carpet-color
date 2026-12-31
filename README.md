@@ -185,6 +185,20 @@ To run with the virtual environment’s interpreter directly, use the following 
 .\.venv\Scripts\python.exe -m src.main
 ```
 
+#### Install or extract a portable copy
+
+The development build includes a bilingual Inno Setup wizard. Choose a per-user installation for a Start menu shortcut and an uninstaller, or extract the portable directory. Keep the executable and `_internal` together. The installer uses standard account permissions. The optional desktop shortcut is available during installation.
+
+For a new profile, the first launch uses the installer language, the system theme and disabled folder history. Settings controls the Explorer menu, Windows startup and reduced motion. About lists permissions, credits, privacy details and the license. Uninstall removes shortcuts and owned integrations while retaining the local recovery records needed to restore customized folders.
+
+Build the installer with Inno Setup 6.7.3 and the project environment.
+
+```powershell
+.\scripts\build-installer.ps1
+```
+
+Use `-Compiler` to supply a different ISCC.exe location. The result is `Carpet-Color-Setup-x64.exe` in a new directory under `dist`.
+
 #### Build locally
 
 ```powershell
@@ -237,7 +251,10 @@ carpet-color/
 │       └── carpet-color-light.png
 ├── scripts/
 │   ├── build-app-icon.py
+│   ├── build-installer.ps1
 │   ├── build-windows.ps1
+│   ├── CarpetColor.iss
+│   ├── installer-art.py
 │   └── verify-explorer.py
 ├── src/
 │   ├── __init__.py
@@ -246,6 +263,7 @@ carpet-color/
 │   │   ├── app_state.py
 │   │   ├── folder_manager.py
 │   │   ├── icon_generator.py
+│   │   ├── integration.py
 │   │   ├── menu.py
 │   │   ├── palette.py
 │   │   ├── shell.py

@@ -6,8 +6,21 @@ if not __package__:
 
 
 def main():
-    if len(sys.argv) > 1:
-        from src.core.app_state import AppState
+    from src.core.app_state import AppState
+
+    if sys.argv[1:] == ["--uninstall-integrations"]:
+        from src.core.integration import remove_owned_integrations
+        remove_owned_integrations()
+        return 0
+
+    if len(sys.argv) == 3 and sys.argv[1] == "--setup" and sys.argv[2] in ("en", "es"):
+        state = AppState()
+        if not state.state_path.exists():
+            state.settings.language = sys.argv[2]
+            state.settings.appearance_mode = "system"
+            state.settings.remember_history = False
+            state.save()
+    elif len(sys.argv) > 1:
         from src.core.folder_manager import FolderManager
         from src.core.palette import PALETTE
 

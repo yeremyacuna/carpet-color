@@ -91,6 +91,16 @@ The portable build used the repository PowerShell script and PyInstaller 6.22.1.
 
 The portable directory build uses the same PyInstaller script with the -PortableDirectory switch. It avoids the single-file extraction cost at menu launch. The command and the classic menu were exercised separately. The ZIP passed CRC and SHA-256 checks and was tested after extraction. The live temporary per-user registration was removed and its absence checked.
 
+## Installer and installed application · 2.1.0
+
+Inno Setup 6.7.3 packaged the x64 directory build into a single setup executable. The Spanish wizard displayed the Color Fold artwork and the two installation modes. A test extraction launched the portable copy without an uninstaller. A separate temporary installation launched, uninstalled and removed its registration and shortcut. The final installation succeeded under the current user's LocalAppData with Start and desktop shortcuts. The installed executable matched the packaged binary by SHA-256.
+
+The desktop shortcut opened the Spanish dashboard. The Settings and About screens displayed the version, publisher, permissions, privacy information and credits. The first profile used the system theme and disabled folder history. Windows startup and the Explorer menu were off. The startup ownership test used a temporary registry key. Actual login startup remains unverified.
+
+The updated suite ran 36 tests with 35 passes and one skip for restricted symlink creation. It covered reduced motion, About navigation, startup entry ownership and existing folder safety tests. The new effects include heading transitions, picker feedback, drag acceptance and rejection, batch progress and status movement.
+
+With the installed executable and a redirected test profile, the open Explorer window displayed red in 1.021 s, teal in 0.530 s and blue in 0.594 s. Restore succeeded. The classic menu click still requires a separate end-to-end check. The installer evidence is under dist/installer4.
+
 ## Proposed changelog
 
 - Confirm the new resource with the Windows Shell and refresh open Explorer views.

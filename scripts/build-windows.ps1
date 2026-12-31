@@ -35,8 +35,9 @@ try {
     $buildArgs = @(
         "-m", "PyInstaller", $layout, "--windowed", "--noupx",
         "--name", "Carpet Color", "--paths", $repo,
-        "--collect-data", "customtkinter", "--collect-data", "tkinterdnd2",
+        "--collect-data", "customtkinter",
         "--icon", $brandIcon,
+        "--add-data", "${repo}\LICENSE:.",
         "--add-data", "${brandIcon}:assets\icons",
         "--add-data", "${brandSymbol}:assets\logos",
         "--specpath", $OutputRoot,

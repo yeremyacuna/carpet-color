@@ -13,13 +13,14 @@ import customtkinter as ctk
 from PIL import Image, ImageEnhance
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
-from src.core import menu
+from src import __version__
+from src.core import integration, menu
 from src.core.app_state import AppState, SCALE_OPTIONS
 from src.core.folder_manager import FolderManager as F
 from src.core.icon_generator import EMOJI, FolderIconGenerator, normalize_hex_color, resource_path
 from src.core.palette import PALETTE
 from src.core.windows_files import identity
-from src.ui.controls import Surface, spectrum
+from src.ui.controls import Surface, blend, spectrum
 
 
 LIGHT = dict(bg="#F2F5FC", card="#FFFFFF", inset="#F8FAFC", line="#D8DFED", text="#0B1437",
@@ -69,6 +70,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         self.render = None
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.animations = {}
+        self.last_progress = 0
         self.frame = 0
         self.compact = None
         self.rail = 72 if self.settings.collapsed else 200
@@ -112,6 +114,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         except (RuntimeError, tk.TclError):
             pass
         self.after_idle(self.draw)
+        self.after_idle(self.animate_heading)
         self.after(100, self.monitor)
 
     def tr(self, en, es):
@@ -177,6 +180,12 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         self.body.focused = None
         self.status = self.tooltip = ""
         self.draw()
+        self.animate_heading()
+
+    def animate_heading(self):
+        item = self.heading_item
+        start, end = self.theme["accent"], self.theme["text"]
+        self.animate(lambda t: self.body.itemconfigure(item, fill=blend(start, end, t)), channel="heading")
 
     def tip(self, value):
         self.tooltip = value
@@ -186,6 +195,11 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         self.status, self.tone = message, tone
         self.tooltip = ""
         self.draw_footer()
+        if message and tone in ("good", "error") and hasattr(self, "theme"):
+            item = self.footer.find_withtag("status")[0]
+            x, y = self.footer.coords(item)
+            self.animate(lambda t: self.footer.coords(item, x, y + self.footer.px(5*(1-t))),
+                         channel="status")
 
     def draw_footer(self):
         if not hasattr(self, "theme"):
@@ -196,7 +210,8 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         w = f.winfo_width() / self.scale
         text = self.tooltip or self.status or self.tr("Ctrl + / −   Zoom     ·     Ctrl + O   Browse",
                                                      "Ctrl + / −   Zoom     ·     Ctrl + O   Buscar")
-        f.label(16, 21, text, 13, self.theme["muted" if self.tooltip else self.tone], width=max(100, w-32))
+        f.label(16, 21, text, 13, self.theme["muted" if self.tooltip else self.tone],
+                width=max(100, w-32), tag="status")
 
     def draw(self):
         if self.frame:
@@ -215,12 +230,14 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         self.margin = 12 if self.compact else 24
         self.content = min(1120, w - 2*self.margin)
         self.left = (w-self.content)/2
-        self.heading = self.tr(*PAGES[self.page][:2])
-        b.label(self.left, 38, self.heading, 26, bold=True)
+        self.heading = self.tr("About", "Acerca de") if self.page == 4 else self.tr(*PAGES[self.page][:2])
+        self.heading_item = b.label(self.left, 38, self.heading, 26, bold=True)
         if self.page == 0:
             bottom = self.dashboard()
         elif self.page == 3:
             bottom = self.preferences()
+        elif self.page == 4:
+            bottom = self.about()
         else:
             bottom = self.library()
         b.configure(scrollregion=(0, 0, b.px(w), b.px(bottom+16)), yscrollincrement=b.px(18))
@@ -246,14 +263,14 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
             if self.compact:
                 w = width/4
                 n.button(f"nav{index}", w*index+3, 4, w-6, 54, "", lambda i=index: self.navigate(i),
-                         active=index == self.page, hint=title)
+                         active=index == min(self.page, 3), hint=title)
                 n.label(w*(index+.5), 21, icon, 17, anchor="center", family="Segoe MDL2 Assets",
                         tag=f"nav{index}")
                 n.label(w*(index+.5), 43, title, 11, anchor="center", tag=f"nav{index}")
             else:
                 n.button(f"nav{index}", 12, 140+index*56, self.rail-24, 46,
                          title if self.rail > 164 else "", lambda i=index: self.navigate(i),
-                         active=index == self.page, icon=icon, hint=title)
+                         active=index == min(self.page, 3), icon=icon, hint=title)
 
     def toggle(self):
         self.settings.collapsed = not self.settings.collapsed
@@ -265,7 +282,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         self.rail = value
         self.draw()
 
-    def animate(self, update, *, channel="preview"):
+    def animate(self, update, *, channel="preview", duration=.16):
         if channel in self.animations:
             self.after_cancel(self.animations.pop(channel))
         enabled = ctypes.c_int()
@@ -276,7 +293,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         start = time.perf_counter()
 
         def tick():
-            progress = min(1, (time.perf_counter()-start)/.16)
+            progress = min(1, (time.perf_counter()-start)/duration)
             update(1-(1-progress)**3)
             if progress < 1:
                 self.animations[channel] = self.after(16, tick)
@@ -337,8 +354,17 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
             if wide:
                 b.rect(a, line+96, inner, 6, t["line"], 3)
                 progress = len(self.results) / max(1, self.total)
+                indicator = b.create_rectangle(b.px(a), b.px(line+96), b.px(a), b.px(line+102),
+                                               fill=t["accent"], width=0)
+                start = self.last_progress
+                self.last_progress = progress
+
+                def fill(amount):
+                    fraction = start + (progress-start)*amount
+                    b.coords(indicator, b.px(a), b.px(line+96), b.px(a+inner*fraction), b.px(line+102))
+
                 if progress:
-                    b.rect(a, line+96, inner*progress, 6, t["accent"], 3)
+                    self.animate(fill, channel="progress")
         elif not wide and not short:
             b.label(a, line+66, self.tr("Selected", "Elegido")+"   "+self.color, 13, t["muted"])
         right = x+left+16 if wide else x
@@ -379,7 +405,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         cx, cy = b.px(x+w*hue), b.px(top+height*(1-sat))
         r = b.px(6)
         b.create_oval(cx-r, cy-r, cx+r, cy+r, outline="white", width=3)
-        b.create_oval(cx-r-2, cy-r-2, cx+r+2, cy+r+2, outline="#0B1437")
+        self.marker = b.create_oval(cx-r-2, cy-r-2, cx+r+2, cy+r+2, outline="#0B1437")
         top += height + 14
         gradient = Image.new("RGB", (256, 1))
         gradient.putdata([tuple(round(v*255) for v in colorsys.hsv_to_rgb(hue, sat, i/255)) for i in range(256)])
@@ -457,6 +483,15 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         self.preview_request()
         if hasattr(self, "theme"):
             self.draw()
+            if self.page == 0 and hsv is None:
+                item = self.marker
+                x1, y1, x2, y2 = self.body.coords(item)
+
+                def ring(amount):
+                    pad = self.body.px(5 * (1-amount))
+                    self.body.coords(item, x1-pad, y1-pad, x2+pad, y2+pad)
+
+                self.animate(ring, channel="picker")
 
     def set_emoji(self, emoji):
         self.emoji = emoji
@@ -576,6 +611,20 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
             self.notify(self.tr("Folder unavailable or protected.", "Carpeta inaccesible o protegida."), "error")
             return False
 
+    def flash_drop(self, tone):
+        if self.page != 0:
+            return
+        shape = self.drop_shape
+        tint = self.theme[tone]
+        background = self.theme["inset"]
+        border = self.theme["line"]
+
+        def fade(amount):
+            self.body.itemconfigure(shape, fill=blend(background, tint, .18*(1-amount)),
+                                    outline=blend(tint, border, amount))
+
+        self.animate(fade, channel="feedback", duration=.38)
+
     def drop_hover(self, event):
         if self.page or self.drag or self.busy or not hasattr(self, "drop_shape"):
             return
@@ -588,6 +637,10 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
             return "refuse_drop"
         self.drag = True
         self.draw()
+        shape = self.drop_shape
+        self.animate(lambda t: self.body.itemconfigure(shape, fill=blend(self.theme["inset"],
+                                                                        self.theme["active"], t)),
+                     channel="feedback")
         self.pulse_preview()
         return "copy"
 
@@ -606,6 +659,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
             self.notify(self.tr(f"{accepted} accepted · {len(paths)-accepted} rejected",
                                 f"{accepted} aceptadas · {len(paths)-accepted} rechazadas"), "error")
         self.draw()
+        self.flash_drop("good" if accepted == len(paths) and accepted else "error")
         if accepted:
             self.pulse_preview()
         return "copy" if accepted else "refuse_drop"
@@ -623,6 +677,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         self.operation = action
         self.style = (self.color, self.emoji)
         self.total = len(self.pending)
+        self.last_progress = 0
         self.draw()
         self.next_folder()
 
@@ -636,6 +691,9 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
             success = len(self.results)-failed
             if success and not failed:
                 self.pulse_preview()
+                self.flash_drop("good")
+            elif failed:
+                self.flash_drop("error")
             self.notify(self.tr(f"{success} completed · {failed} failed · {len(self.pending)} cancelled",
                                 f"{success} completadas · {failed} fallidas · {len(self.pending)} canceladas"),
                         "error" if failed else "good")
@@ -761,6 +819,7 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         b, t = self.body, self.theme
         x, w = self.left, self.content
         y = 74
+        b.button("about", x+w-112, 18, 112, 38, self.tr("About", "Acerca de"), lambda: self.navigate(4))
         for field, title, values, names in (
             ("language", self.tr("Language", "Idioma"), ("en", "es"), ("English", "Español")),
             ("appearance_mode", self.tr("Theme", "Tema"), ("light", "dark", "system"),
@@ -779,8 +838,14 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
         for field, title in (("enable_drag_drop", self.tr("Drag and drop", "Arrastrar y soltar")),
                              ("remember_history", self.tr("Folder history", "Historial de carpetas")),
                              ("reduced_motion", self.tr("Reduce motion", "Reducir movimiento")),
-                             ("menu", self.tr("Explorer menu", "Menú de Explorer"))):
-            checked = menu.enabled() if field == "menu" else getattr(self.settings, field)
+                             ("menu", self.tr("Explorer menu", "Menú de Explorer")),
+                             ("startup", self.tr("Start with Windows", "Iniciar con Windows"))):
+            if field == "menu":
+                checked = menu.enabled()
+            elif field == "startup":
+                checked = integration.startup_enabled()
+            else:
+                checked = getattr(self.settings, field)
             b.rect(x, y, w, 56, t["card"], 14, t["line"])
             b.label(x+14, y+28, title, 14, bold=True)
             b.button(field, x+w-88, y+10, 74, 36, self.tr("On", "Sí") if checked else self.tr("Off", "No"),
@@ -790,23 +855,70 @@ class MainWindow(ctk.CTk, TkinterDnD.DnDWrapper):
                 13, t["muted"])
         return y+32
 
+    def about(self):
+        b, t = self.body, self.theme
+        x, w = self.left, self.content
+        b.button("back", x+w-92, 18, 92, 38, self.tr("Back", "Volver"), lambda: self.navigate(3))
+        b.rect(x, 74, w, 126, t["card"], 18, t["line"])
+        b.picture(x+49, 137, self.brand, 62, 50)
+        b.label(x+94, 112, "Carpet Color", 20, bold=True)
+        b.label(x+94, 140, f"v{__version__}  ·  Color Fold", 14, t["accent"])
+        b.label(x+94, 166, "Yeremy Acuña Chavez", 13 if w > 280 else 11, t["muted"])
+        y = 214
+        sections = (
+            (self.tr("Permissions", "Permisos"),
+             self.tr("Runs with your account. Applying a color needs write access to the selected folder. "
+                     "The app writes desktop.ini and a hidden icon. Restore uses the local recovery record.",
+                     "Usa tu cuenta. Aplicar un color requiere permiso de escritura en la carpeta elegida. "
+                     "La app escribe desktop.ini y un icono oculto. Restaurar usa el registro local.")),
+            (self.tr("Privacy", "Privacidad"),
+             self.tr("Preferences and recovery records stay in LocalAppData. Clear Recents to remove history. "
+                     "The Explorer menu and startup are optional.",
+                     "Los ajustes y la recuperación se guardan en LocalAppData. Borra Recientes para limpiar "
+                     "el historial. El menú de Explorer y el inicio automático son opcionales.")),
+            (self.tr("Credits", "Créditos"),
+             self.tr("Design and development by Yeremy Acuña Chavez. Folder artwork from your Windows installation. "
+                     "Python, CustomTkinter, Pillow, tkinterdnd2, PyInstaller and Inno Setup.",
+                     "Diseño y desarrollo de Yeremy Acuña Chavez. Iconos de tu instalación de Windows. "
+                     "Python, CustomTkinter, Pillow, tkinterdnd2, PyInstaller e Inno Setup.")),
+        )
+        for title, description in sections:
+            text = b.label(x+16, y+48, description, 14, t["muted"], anchor="nw", width=w-32)
+            height = (b.bbox(text)[3]-b.bbox(text)[1])/self.scale + 68
+            card = b.rect(x, y, w, height, t["card"], 14, t["line"])
+            b.tag_lower(card, text)
+            b.label(x+16, y+25, title, 16, bold=True)
+            y += height+12
+        b.button("source", x, y, (w-10)/2, 38, "GitHub",
+                 lambda: os.startfile("https://github.com/yeremyacuna/carpet-color"))
+        b.button("license", x+(w+10)/2, y, (w-10)/2, 38, "GPL-3.0",
+                 lambda: os.startfile(str(resource_path("LICENSE"))))
+        return y+42
+
     def preference(self, field, value):
         try:
             if field == "menu":
                 menu.configure(value, self.settings.language)
+            elif field == "startup":
+                integration.set_startup(value)
             else:
                 if field == "language" and menu.enabled():
                     menu.configure(True, value)
                 setattr(self.settings, field, value)
                 if field == "appearance_mode":
                     ctk.set_appearance_mode(value)
+                if field == "reduced_motion" and value:
+                    for job in self.animations.values():
+                        self.after_cancel(job)
+                    self.animations.clear()
+                    self.rail = 72 if self.settings.collapsed else 200
                 if field == "max_history_items":
                     self.app_state.history = self.app_state.history[:value]
                 self.save()
             self.draw()
         except (OSError, ValueError):
-            self.notify(self.tr("Check the portable executable and menu permissions.",
-                                "Comprueba el ejecutable portable y los permisos del menú."), "error")
+            self.notify(self.tr("Check the executable and your account permissions.",
+                                "Comprueba el ejecutable y los permisos de tu cuenta."), "error")
 
     def _set_theme(self, value):
         self.preference("appearance_mode", value.lower())
