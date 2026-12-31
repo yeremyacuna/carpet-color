@@ -1,7 +1,8 @@
 param(
     [string]$Python = "python",
     [string]$OutputRoot = "",
-    [long]$SourceDateEpoch = 0
+    [long]$SourceDateEpoch = 0,
+    [switch]$PortableDirectory
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,8 +31,9 @@ try {
     $brandIcon = Join-Path $repo "assets\icons\carpet-color.ico"
     $brandSymbol = Join-Path $repo "assets\logos\carpet-color-symbol.png"
     $entryPoint = Join-Path $repo "src\main.py"
+    $layout = if ($PortableDirectory) { "--onedir" } else { "--onefile" }
     $buildArgs = @(
-        "-m", "PyInstaller", "--onefile", "--windowed", "--noupx",
+        "-m", "PyInstaller", $layout, "--windowed", "--noupx",
         "--name", "Carpet Color", "--paths", $repo,
         "--collect-data", "customtkinter", "--collect-data", "tkinterdnd2",
         "--icon", $brandIcon,
@@ -46,7 +48,8 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "PyInstaller exited with code $LASTEXITCODE."
     }
-    Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $OutputRoot "dist\Carpet Color.exe")
+    $executable = if ($PortableDirectory) { "dist\Carpet Color\Carpet Color.exe" } else { "dist\Carpet Color.exe" }
+    Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $OutputRoot $executable)
 } finally {
     Pop-Location
     $env:SOURCE_DATE_EPOCH = $previousDate

@@ -42,7 +42,7 @@ A Windows 11 desktop app for recoloring the standard File Explorer folder icon.
 <a id="overview"></a>
 ## 📋 Overview
 
-The screenshots and workflow below describe the development branch. The download links point to the earlier v2.0.1 release. See the [Windows verification report](docs/verification.md) for the current Explorer refresh limitation.
+The screenshots and workflow below describe the development branch. The download links point to the earlier v2.0.1 release. See the [Windows verification report](docs/verification.md) for live Explorer results and remaining limitations.
 
 **Carpet Color** makes folders easier to identify at a glance. Choose a folder, pick a Color Fold preset or enter a HEX value, and preview the result before applying it.
 
@@ -193,7 +193,7 @@ To run with the virtual environment’s interpreter directly, use the following 
 
 To regenerate the application ICO from the approved symbol, run `.\.venv\Scripts\python.exe scripts\build-app-icon.py`.
 
-The script creates a new build directory under `dist\`. The executable is in that build directory’s `dist\` subdirectory.
+The script creates a new build directory under `dist\`. The executable is in that build directory’s `dist\` subdirectory. For the faster context-menu startup, build with `-PortableDirectory` and keep the entire output folder together.
 
 Run the Windows tests with a fresh directory for disposable fixtures.
 
@@ -208,7 +208,7 @@ New-Item -ItemType Directory $env:CARPET_COLOR_TEST_ROOT
 
 1. Select folders with **Browse** or drag them onto the dashboard. Browse adds one folder at a time. Review the list below the palette and remove any unwanted targets.
 2. Pick a swatch, adjust hue, saturation and brightness, or enter HEX or RGB. **Save** adds a named favorite. An emoji is optional.
-3. Select **Apply color**. The status reports completed file operations. Explorer can retain the default icon even after F5 on the tested Windows 11 build.
+3. Select **Apply color**. The status reports completed file operations. The development build sends targeted updates to the open Explorer view. The portable directory is recommended for menu actions.
 4. Use **Undo** for the last batch in this session or **Restore** for the original customization. A manual deletion of an app-created desktop.ini requires Restore to remove the remaining owned icon and read-only flag.
 5. Use the folder options menu to copy a path or explicitly rename the folder. Renaming may break links and clears session undo.
 6. In **Settings**, choose English or Spanish, theme, scale and motion preferences. Ctrl +, Ctrl − and Ctrl + mouse wheel change zoom. Ctrl 0 resets it. Alt 1–4 switches views.
@@ -237,7 +237,8 @@ carpet-color/
 │       └── carpet-color-light.png
 ├── scripts/
 │   ├── build-app-icon.py
-│   └── build-windows.ps1
+│   ├── build-windows.ps1
+│   └── verify-explorer.py
 ├── src/
 │   ├── __init__.py
 │   ├── core/
@@ -247,6 +248,7 @@ carpet-color/
 │   │   ├── icon_generator.py
 │   │   ├── menu.py
 │   │   ├── palette.py
+│   │   ├── shell.py
 │   │   └── windows_files.py
 │   ├── ui/
 │   │   ├── __init__.py
@@ -270,7 +272,7 @@ carpet-color/
 - Select a regular folder you can write to. Volume roots, Windows system locations, and paths that traverse links or reparse points are protected.
 - New customizations keep one hidden ICO and desktop.ini in the target. Recovery records live under %LOCALAPPDATA%\Carpet Color\recovery, keyed by volume and folder identity. Existing v2 journals remain supported. Restore checks the identity of its files and preserves unrelated contents and attributes.
 - If the app detects external changes or a collision with a reserved path, it preserves the current files and reports the conflict. Earlier development journals remain intact and require review before reuse.
-- The target is Windows 11. Windows 10 compatibility remains unverified. On Windows 11 26H2 build 26300.10248 the open Explorer view failed to display the new color within two seconds. See the verification report before distributing this build.
+- The target is Windows 11. Windows 10 compatibility remains unverified. On Windows 11 26H2 build 26300.10248 the latest live tests passed in four views. The native confirmation API has a MAX_PATH limit. See the verification report for timing and scope.
 
 
 <a id="distribution"></a>

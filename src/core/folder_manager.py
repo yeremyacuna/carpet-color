@@ -16,6 +16,7 @@ from pathlib import Path
 
 from src.core.icon_generator import EMOJI, FolderIconGenerator, normalize_hex_color
 from src.core.app_state import AppState
+from src.core import shell
 from src.core.windows_files import (
     ARCHIVE, GENERIC_READ, GENERIC_WRITE, HIDDEN, READONLY, SHARE_READ, SHARE_WRITE, SYSTEM, WRITE_ATTRIBUTES,
     checked_handle, identity, rename_owned, set_handle_attrs, unlink_owned as _unlink_owned, validate,
@@ -88,7 +89,7 @@ class FolderManager:
                 raise FileExistsError("The destination already exists.")
             rename_owned(folder, destination, expected, directory=True)
         ctypes.windll.shell32.SHChangeNotify(0x20000, 0x1005, str(folder), str(destination))
-        _notify_explorer(destination)
+        shell.notify(destination)
         return destination
 
     @staticmethod
@@ -110,7 +111,7 @@ class FolderManager:
                     style = (normalize_hex_color(style[0]), style[1])
                 icon_path, changed, command = _change_folder(folder, render, style, undo)
             if changed:
-                _notify_explorer(folder)
+                shell.notify(folder)
             message = "Folder restored." if restoring else "Color applied."
             if not changed:
                 message = "This folder has no changes recorded by Carpet Color."
@@ -343,7 +344,11 @@ def _change_managed(folder, journal, journal_id, render, created, style, undo):
             except OSError:
                 _set_folder_readonly(folder, pending["readonly"], old_readonly)
                 raise
-        current = dict(previous, revision=revision, active=pending["new_icon"], installed=_snapshot(ini),
+        installed = _snapshot(ini)
+        if icon_path is not None:
+            _check_snapshot(ini, installed, dict(desired, id=installed["id"]))
+            installed = _confirm_icon(folder, icon_path, installed, desired_attrs)
+        current = dict(previous, revision=revision, active=pending["new_icon"], installed=installed,
                        retired=previous["active"], removed_ini=before["id"] if mode == "remove" else None)
         current["style"] = style
         _write_json(manifest, current, expected=manifest_snapshot)
@@ -366,6 +371,33 @@ def _change_managed(folder, journal, journal_id, render, created, style, undo):
         command = Undo(folder, tuple(identity(folder.lstat())), revision if render else None,
                        previous.get("style"), previous["original"], _attrs(folder), current["installed"])
     return (icon_path, True, command), not current["active"]
+
+
+def _confirm_icon(folder, icon_path, installed, desired_attrs):
+    ini = folder / INI
+    # Deny replacement while the Shell uses its path-based API. The journal
+    # already contains the expected bytes and the original file identity.
+    with checked_handle(ini, installed["id"], share=SHARE_READ | SHARE_WRITE):
+        _check_snapshot(ini, _snapshot(ini), installed)
+        try:
+            shell.confirm_icon(folder, icon_path)
+        finally:
+            # Windows can clear SYSTEM on the folder and ARCHIVE on the INI.
+            # Preserve only flags the native call is known to change.
+            attrs = _attrs(folder)
+            if (attrs ^ desired_attrs) == SYSTEM and desired_attrs & SYSTEM:
+                _set_attrs(folder, desired_attrs, expected=identity(folder.lstat()))
+        current = _snapshot(ini)
+        if _attrs(folder) != desired_attrs:
+            raise OSError("Folder attributes changed during Shell registration.")
+        if current is None or (current["attrs"] ^ installed["attrs"]) & ~ARCHIVE:
+            raise OSError("desktop.ini attributes changed during Shell registration.")
+        _check_snapshot(ini, current, dict(installed, attrs=current["attrs"]))
+        if current["attrs"] != installed["attrs"]:
+            _set_attrs(ini, installed["attrs"], expected=installed["id"])
+            current = _snapshot(ini)
+            _check_snapshot(ini, current, installed)
+        return current
 
 
 def _icon_digest(path):
@@ -413,6 +445,10 @@ def _recover(folder, journal, state, pending_path):
         after = pending["after"]
         if not _same_snapshot(current, before):
             candidate = dict(after, id=before["id"]) if pending["mode"] == "edit" else after
+            if (pending["new_icon"] and current is not None
+                    and (current["attrs"] ^ candidate["attrs"]) == ARCHIVE):
+                # The native API clears the archive bit after a successful write.
+                candidate = dict(candidate, attrs=current["attrs"])
             _check_snapshot(ini, current, candidate)
             if pending["mode"] == "edit":
                 _restore_ini(ini, before, current)
@@ -685,12 +721,3 @@ def _invalidate_icon(path):
     index = lookup(str(path), 0, 0)
     if index >= 0:
         update(str(path), 0, 0, index)
-
-
-def _notify_explorer(folder):
-    notify = ctypes.windll.shell32.SHChangeNotify
-    notify.argtypes = (wintypes.LONG, wintypes.UINT, wintypes.LPCWSTR, wintypes.LPCWSTR)
-    notify.restype = None
-    notify(0x00000800, 0x1005, str(folder), None)  # SHCNE_ATTRIBUTES
-    notify(0x00002000, 0x1005, str(folder), None)  # SHCNE_UPDATEITEM
-    notify(0x00001000, 0x1005, str(folder.parent), None)  # SHCNE_UPDATEDIR

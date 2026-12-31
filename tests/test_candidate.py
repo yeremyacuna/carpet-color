@@ -13,9 +13,9 @@ from unittest.mock import patch
 
 from PIL import Image, ImageChops
 
-from src.core import menu
+from src.core import menu, shell
 from src.core.app_state import AppState, SCALE_OPTIONS
-from src.core.folder_manager import FolderManager as F, _journal, _unlink_owned
+from src.core.folder_manager import FolderManager as F, _journal, _unlink_owned, _set_attrs, _attrs, SYSTEM
 from src.core.icon_generator import FolderIconGenerator as Icons, _ico, _render
 from src.core.palette import PALETTE
 from src.core.windows_files import identity
@@ -74,6 +74,34 @@ class CandidateTests(unittest.TestCase):
         self.assertTrue(F.undo(restored.undo).success)
         self.assertTrue(F.restore_folder(str(self.folder)).success)
         self.assertEqual(self.ini.read_bytes(), original)
+
+    def test_shell_failure_rolls_back_and_preserves_system_flag(self):
+        _set_attrs(self.folder, _attrs(self.folder) | SYSTEM)
+        original = b"[.ShellClassInfo]\r\nInfoTip=Fixture\r\n"
+        self.ini.write_bytes(original)
+        flags = _attrs(self.folder), _attrs(self.ini)
+        confirm = shell.confirm_icon
+
+        def fail_after_write(folder, icon):
+            confirm(folder, icon)
+            raise OSError("Injected native error")
+
+        with patch.object(shell, "confirm_icon", side_effect=fail_after_write):
+            result = F.apply_color(str(self.folder), "#EF4444")
+            self.assertFalse(result.success)
+        self.assertEqual(self.ini.read_bytes(), original)
+        self.assertEqual((_attrs(self.folder), _attrs(self.ini)), flags)
+        self.assertFalse(_journal(self.folder).exists())
+        self.assertFalse(list(self.folder.glob("*.ico")))
+
+    def test_shell_confirmation_keeps_relative_resource(self):
+        for color in ("#EF4444", "#14B8A6", "#3B82F6"):
+            result = self.apply(color)
+            self.assertIn(f"IconResource=.\\{result.icon_path.name},0", self.ini.read_text("utf-16"))
+            self.assertEqual(len(list(self.folder.glob("*.ico"))), 1)
+        self.assertTrue(F.undo(result.undo).success)
+        self.assertEqual(F.current_style(self.folder), ["#14B8A6", ""])
+        self.assertTrue(F.restore_folder(str(self.folder)).success)
 
     def test_external_icon_edit_rejected(self):
         result = self.apply()
@@ -195,6 +223,45 @@ class CandidateTests(unittest.TestCase):
         self.finish(window)
         self.assertFalse(self.ini.exists())
         self.assertEqual(self.file.read_bytes(), b"preserve")
+
+    def test_picker_bounds_favorite_navigation_and_rename_cancel(self):
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.update()
+        window._set_folder(str(self.folder))
+        for language in ("es", "en"):
+            window.preference("language", language)
+            for theme in ("light", "dark", "system"):
+                window.preference("appearance_mode", theme)
+                window.update()
+                x, y, w, h = window.picker
+                for dx, dy in ((0, 0), (w, h), (w / 2, h / 2)):
+                    window.pick(SimpleNamespace(x=(x+dx)*window.scale, y=(y+dy)*window.scale))
+                    self.assertTrue(window.valid)
+                for brightness in (0, 1):
+                    window.pick(SimpleNamespace(x=(x+w*brightness)*window.scale,
+                                                y=(window.brightness+8)*window.scale))
+                    self.assertEqual(window.hsv[2], brightness)
+                window.select("#123456")
+                with patch("src.ui.main_window.simpledialog.askstring", return_value="Studio"):
+                    window.favorite()
+                window.navigate(1)
+                window.body.actions["use0"][0]()
+                self.assertEqual(window.color, "#123456")
+                window.navigate(1)
+                window.body.actions["delete0"][0]()
+                self.assertFalse(window.app_state.favorites)
+                window.navigate(0)
+        with patch("src.ui.main_window.simpledialog.askstring", return_value=None):
+            window.rename(self.folder)
+        self.assertTrue(self.file.exists())
+        window.preference("reduced_motion", True)
+        frames = []
+        window.animate(frames.append)
+        self.assertEqual(frames, [1])
+        window.toggle()
+        self.assertEqual(window.rail, 72)
+        self.assertTrue(AppState().settings.collapsed)
 
     def test_multi_undo_cancel_and_zoom(self):
         window = MainWindow()
