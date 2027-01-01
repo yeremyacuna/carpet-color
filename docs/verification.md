@@ -16,7 +16,7 @@ Each row covers one numbered requirement from the December 27 review. VERIFIED r
 | --- | --- | --- | --- | --- | --- |
 | CC-01 | Native folder customization | desktop.ini and one hidden revisioned ICO, recovery under LocalAppData | PASS file layout and repeated application. PASS live recolor and persistence in a fresh Explorer view | external_recovery_and_manual_cleanup, 96-red.png, 96-blue.png | VERIFIED |
 | CC-02 | Restore and clean up | Preserve original bytes, attributes, timestamps and NTFS streams. Restore cleans up after manual removal of a newly created INI | PASS repeated cycles and manual removal. PASS Restore after manual deletion. Deletion alone left red visible | special_attributes_unicode_and_existing_customization, manual-refresh.png, 256-manual-cleanup.png | VERIFIED |
-| CC-03 | Explorer submenu | Opt-in per-user classic cascade, nine localized colors, shared CLI | PASS isolated registration, foreign entry refusal and EXE command. PASS live classic submenu and cleanup. NOT VERIFIED modern integration, live click and Windows 10 | menu_registration_and_foreign_entry, submenu.png, cli10.log | IMPLEMENTED |
+| CC-03 | Explorer submenu | Opt-in per-user classic cascade, nine localized colors, shared CLI | PASS isolated registration, foreign entry refusal and EXE command. PASS live classic submenu and cleanup. PASS live click in Spanish. NOT VERIFIED modern integration and Windows 10 | menu_registration_and_foreign_entry, submenu.png, cli10.log, menu.log | IMPLEMENTED |
 | CC-04 | Native fidelity | Eight installed native frames, 15 output sizes, alpha-preserving tint | PASS exact alpha and four Explorer sizes. NOT VERIFIED high DPI and live menu parity | ico_exact_alpha_all_sizes_and_native_small_frames, verified-32/48/96/256.png | IMPLEMENTED |
 | CC-05 | Settings and zoom | Four scales, Ctrl plus/minus, wheel and reset | PASS four scales, wheel and minus, persistence. PASS physical Ctrl plus, minus and reset. NOT VERIFIED all DPI settings | multi_undo_cancel_and_zoom, keyboard.log, key-plus.png | IMPLEMENTED |
 | CC-06 | Localization | English and Spanish preferences, labels, messages and verbs | PASS mouse-driven switch and persistence. NOT VERIFIED every native dialog | rc1-spanish.png, rc1-dashboard.png | IMPLEMENTED |
@@ -31,9 +31,9 @@ Each row covers one numbered requirement from the December 27 review. VERIFIED r
 | CC-15 | Batch application | Identity-checked selection, per-folder results, safe cancellation between transactions | PASS multiple targets, duplicate selection, partial failure, cancellation, independent restore and share denial | multi_undo_cancel_and_zoom, window_actions_and_batch, actual_windows_share_denial_preserves_ini | VERIFIED |
 | CC-16 | Undo | Session-only reverse batch, prior color and emoji, original configuration and conflict checks | PASS previous style, undo restore, stale transaction, external edits and batch undo | undo_color_emoji_and_restore, external_icon_edit_rejected, multi_undo_cancel_and_zoom | VERIFIED |
 | CC-17 | Favorites | Named, normalized favorites with add, reuse, rename and removal | PASS persistence, deduplication, rename and removal. PASS use and removal in both languages and all themes | preferences_history_and_favorites, picker_bounds_favorite_navigation_and_rename_cancel | VERIFIED |
-| CC-18 | Explorer refresh | Native confirmation between two targeted notifications, previous managed ICO invalidation | PASS two rounds of 20 live operations, two-folder batch and three portable command runs. NOT VERIFIED end-to-end menu click and other machines | multi3.log, multi4.log, batch2.log, cli9.log, cli10.log, ziptest.log | IMPLEMENTED |
+| CC-18 | Explorer refresh | Native confirmation between two targeted notifications, previous managed ICO invalidation | PASS two rounds of 20 live operations, two-folder batch and three portable command runs. PASS installed menu click to visible pixels on Windows 11 | multi3.log, multi4.log, batch2.log, cli9.log, cli10.log, ziptest.log, menu.log | VERIFIED |
 
-**Acceptance coverage** 7 of 18 requirements fully verified (38.9%). Ten have implementation with checks outstanding and one is blocked. This denominator counts whole requirements, independent of the automated test pass rate.
+**Acceptance coverage** 8 of 18 requirements fully verified (44.4%). Nine have implementation with checks outstanding and one is blocked. This denominator counts whole requirements, independent of the automated test pass rate.
 
 ## CC-18 follow-up · open Explorer window
 
@@ -99,7 +99,19 @@ The desktop shortcut opened the Spanish dashboard. The Settings and About screen
 
 The updated suite ran 36 tests with 35 passes and one skip for restricted symlink creation. It covered reduced motion, About navigation, startup entry ownership and existing folder safety tests. The new effects include heading transitions, picker feedback, drag acceptance and rejection, batch progress and status movement.
 
-With the installed executable and a redirected test profile, the open Explorer window displayed red in 1.021 s, teal in 0.530 s and blue in 0.594 s. Restore succeeded. The classic menu click still requires a separate end-to-end check. The installer evidence is under dist/installer4.
+With the installed executable and a redirected test profile, the open Explorer window displayed red in 1.021 s, teal in 0.530 s and blue in 0.594 s. Restore succeeded. The subsequent live click test is reported below. The installer evidence is under dist/installer4.
+
+## Installed context menu · December 31, 2026
+
+The installed 2.1.0 executable passed the live test on Windows 11 26H2 build 26300.10248, at 100% display scale. The Spanish cascade under Show more options displayed all nine colors. The same Explorer window stayed open in the 96 px view. Timing started immediately before the mouse click on the verified submenu item and ended at the first matching screenshot. The selected folder was compared with an untouched reference and its stored style was checked. No F5 was used.
+
+| Color | Click to visible | Result |
+| --- | ---: | --- |
+| Red | 1,396 ms | PASS |
+| Teal | 843 ms | PASS |
+| Blue | 832 ms | PASS |
+
+The first two attempts stopped before color selection because the classic menu was unavailable. Using Windows UI Automation to locate Show more options allowed the third attempt to complete. Restore succeeded and the test records were removed from the initially empty history. The per-user menu remains enabled. Evidence is in dist/v2/menu and dist/v2/menu.log. The timing result covers this computer and build. Windows 10 and other hardware remain untested.
 
 ## Proposed changelog
 

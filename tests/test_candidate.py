@@ -173,14 +173,15 @@ class CandidateTests(unittest.TestCase):
         window = MainWindow()
         self.addCleanup(window.close)
         window.update()
-        for language, title in (("es", "Acerca de"), ("en", "About")):
+        for language, title in (("es", "Ayuda y actualizaciones"), ("en", "Help and updates")):
             window.preference("language", language)
             window.navigate(3)
             self.assertIn("startup", window.body.actions)
-            window.body.actions["about"][0]()
+            window.nav.actions["nav5"][0]()
             self.assertEqual(window.heading, title)
             self.assertIn("license", window.body.actions)
-            window.body.actions["back"][0]()
+            self.assertNotIn("back", window.body.actions)
+            window.nav.actions["nav4"][0]()
             self.assertEqual(window.page, 3)
         window.preference("reduced_motion", True)
         window.navigate(0)
@@ -278,7 +279,7 @@ class CandidateTests(unittest.TestCase):
                                                 y=(window.brightness+8)*window.scale))
                     self.assertEqual(window.hsv[2], brightness)
                 window.select("#123456")
-                with patch("src.ui.main_window.simpledialog.askstring", return_value="Studio"):
+                with patch("src.ui.dashboard.favorites.simpledialog.askstring", return_value="Studio"):
                     window.favorite()
                 window.navigate(1)
                 window.body.actions["use0"][0]()
@@ -287,7 +288,7 @@ class CandidateTests(unittest.TestCase):
                 window.body.actions["delete0"][0]()
                 self.assertFalse(window.app_state.favorites)
                 window.navigate(0)
-        with patch("src.ui.main_window.simpledialog.askstring", return_value=None):
+        with patch("src.ui.dashboard.home.simpledialog.askstring", return_value=None):
             window.rename(self.folder)
         self.assertTrue(self.file.exists())
         window.preference("reduced_motion", True)

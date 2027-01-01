@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ctypes
-import os
 import re
 import struct
 import sys
@@ -10,11 +9,13 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageColor, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageFilter
+
+from src.core.symbols import SYMBOLS, visible_artwork
 
 
 HEX_COLOR_RE = re.compile(r"#?[0-9a-fA-F]{6}")
-ICON_SIZES = (16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 128, 256)
+ICON_SIZES = (16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 128, 160, 192, 224, 256)
 
 
 class IconGenerationError(ValueError):
@@ -111,26 +112,37 @@ def _windows_folder_frames() -> dict[int, Image.Image]:
     raise IconGenerationError("The default folder artwork could not be read from Windows.")
 
 
-EMOJI = ("", "⭐", "♥", "☀", "☕", "⚡", "♫", "✈", "☘", "⚽")
+EMOJI = ("", *SYMBOLS)
 
 
 @lru_cache(maxsize=16)
-def _render(color, size, emoji):
+def _render(color, size, emoji, sharp=False):
     base = FolderIconGenerator.load_base_image(size)
-    image = FolderIconGenerator._tint(base, color)
+    image = FolderIconGenerator._tint(base, color, vivid=size >= 96)
     if emoji:
-        if emoji not in EMOJI:
-            raise IconGenerationError("Unsupported emoji.")
-        font = ImageFont.truetype(str(Path(os.environ["WINDIR"]) / "Fonts/seguiemj.ttf"), max(6, size // 3))
-        ImageDraw.Draw(image).text((size / 2, size * .59), emoji, font=font, anchor="mm", fill="#FFFFFF",
-                                   stroke_width=max(1, size // 90), stroke_fill="#0B1437")
+        mark = visible_artwork(emoji)
+        edge = max(6, round(size*(.43 if emoji in SYMBOLS else .48)))
+        mark = mark.resize((max(1, round(edge*mark.width/max(mark.size))),
+                            max(1, round(edge*mark.height/max(mark.size)))), Image.Resampling.LANCZOS)
+        # Center the visible content on the front face, below the folder tab.
+        xy = ((size-mark.width)//2, round(size*.555-mark.height/2))
+        if emoji in SYMBOLS:
+            mask = mark.getchannel("A")
+            outline = Image.new("RGBA", mark.size, "#0B1437")
+            outline.putalpha(mask.filter(ImageFilter.MaxFilter(3 if size < 128 else 5)))
+            image.alpha_composite(outline, xy)
+        image.alpha_composite(mark, xy)
+        image.putalpha(base.getchannel("A"))
+    if size >= 128:
+        # Explorer softens custom icons even at 256 px. Keep the native mask intact.
+        image = image.filter(ImageFilter.UnsharpMask(radius=size/190, percent=205 if sharp else 135, threshold=2))
         image.putalpha(base.getchannel("A"))
     return image
 
 
 @lru_cache(maxsize=8)
-def _ico(color, emoji):
-    frames = [_render(color, size, emoji) for size in ICON_SIZES]
+def _ico(color, emoji, sharp):
+    frames = [_render(color, size, emoji, sharp) for size in ICON_SIZES]
     stream = BytesIO()
     frames[-1].save(stream, format="ICO", sizes=[frame.size for frame in frames], append_images=frames[:-1])
     return stream.getvalue()
@@ -148,19 +160,19 @@ class FolderIconGenerator:
         return frames[source_size].resize((size, size), Image.Resampling.LANCZOS)
 
     @staticmethod
-    def preview(hex_color: str, emoji="", size=256) -> Image.Image:
-        return _render(normalize_hex_color(hex_color), size, emoji).copy()
+    def preview(hex_color: str, emoji="", size=256, *, sharp=False) -> Image.Image:
+        return _render(normalize_hex_color(hex_color), size, emoji, sharp).copy()
 
     @staticmethod
     def generate(hex_color: str, output_path: Path, base_image_path: Path | None = None,
-                 scale_percent: int = 100, *, emoji="") -> Path:
+                 scale_percent: int = 100, *, emoji="", sharp=False) -> Path:
         """Render fixed Explorer sizes, with native frames where the shell supplies them."""
         color = normalize_hex_color(hex_color)
         if scale_percent != 100:
             raise IconGenerationError("Folder icons use the original Windows scale.")
         frames = []
         if base_image_path is None:
-            output_path.write_bytes(_ico(color, emoji))
+            output_path.write_bytes(_ico(color, emoji, sharp))
             return output_path
         else:
             with Image.open(base_image_path) as source:
@@ -176,14 +188,26 @@ class FolderIconGenerator:
         return output_path
 
     @staticmethod
-    def _tint(base: Image.Image, color: str) -> Image.Image:
+    def _tint(base: Image.Image, color: str, *, vivid=False) -> Image.Image:
         target = ImageColor.getrgb(color)
+        if max(target) < 20:
+            target = tuple(channel+20-max(target) for channel in target)
+        # Dark tints need a brighter rim to keep the native fold visible at large sizes.
+        dark = max(0, 1 - max(target) / 200)
         pixels = []
         for red, green, blue, alpha in base.getdata():
             # Keep neutral paper and retain the antialiasing mask byte for byte.
             warmth = max(0.0, min(1.0, (min(red - blue, green - blue) - 4) / 24))
             light = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
             shade = (light - 0.75) * 1.3
+            if vivid:
+                # Keep the front saturated while separating the tab and the rim.
+                shade = (light - .78) * (1.65 if light < .78 else .78)
+                if light > .91:
+                    shade += (light - .91) * 1.6
+            if dark:
+                rim = max(0, min(1, (light - .86) / .08))
+                shade += dark * (.15 * rim - .12 * max(0, min(1, (.75 - light) / .09)))
             tint = [channel + (255 - channel) * shade if shade >= 0 else channel * (1 + shade)
                     for channel in target]
             rgb = [round(original + (mapped - original) * warmth)

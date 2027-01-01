@@ -11,7 +11,7 @@ A Windows 11 desktop app for recoloring the standard File Explorer folder icon.
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011-0078D4?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48ZyBmaWxsPSIjZmZmIj48cGF0aCBkPSJNMCAwaDd2N0gwek05IDBoN3Y3SDl6TTAgOWg3djdIMHpNOSA5aDd2N0g5eiIvPjwvZz48L3N2Zz4%3D)](#getting-started)
 [![Language](https://img.shields.io/badge/language-Python-3776AB?style=for-the-badge&logo=python&logoColor=white)](#tech-stack)
 [![License](https://img.shields.io/badge/license-GPL--3.0-3DA639?style=for-the-badge&logo=gnu&logoColor=white)](https://github.com/yeremyacuna/carpet-color/blob/main/LICENSE)
-[![Release](https://img.shields.io/badge/Release-v2.0.1-2EA44F?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xIDRsNy0zIDcgM3Y4bC03IDMtNy0zek0xIDRsNyAzIDctM004IDd2OE00LjUgMi41bDcgMyIvPjwvZz48L3N2Zz4%3D)](https://github.com/yeremyacuna/carpet-color/releases)
+[![Release](https://img.shields.io/badge/Release-v2.3.0-2EA44F?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xIDRsNy0zIDcgM3Y4bC03IDMtNy0zek0xIDRsNyAzIDctM004IDd2OE00LjUgMi41bDcgMyIvPjwvZz48L3N2Zz4%3D)](https://github.com/yeremyacuna/carpet-color/releases)
 
 [![CustomTkinter](https://img.shields.io/badge/CustomTkinter-6.0.0-187FC1?style=for-the-badge&logo=data%3Aimage%2Fpng%3Bbase64%2CiVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAMAAAAoLQ9TAAABemlDQ1BJQ0MgUHJvZmlsZQAAeJx1kcsrxFEUxz9maOTRKBaKxaRhZcSoiY0y0lDSNEZ5bWZ%2B81Lz%2BPX7jSRbZasosfFa8BewVdZKESlZyprYoJ9zZ6Zmkrm3c87nfu89p3vPBVs4rWXM2n7IZPNGKOB3zc0vuBwvNNIhNsBwRDP10WBwiqrj854aFW89qlb1c%2F%2BOxljc1KCmXnhE04288ITw1GpeV7wj3KalIjHhM%2BFeQy4ofKf0aJFfFSeL%2FK3YCIfGwNYi7EpWcLSCtZSREZaX486kV7TSfdRLmuLZ2RmJXWKdmIQI4MfFJOOM4VNdEe%2FDg5c%2BWVElv7%2BQP01OcjXxOmsYLJMkRZ5eUVekelxiQvS4zDRrqv9%2F%2B2omBr3F6k1%2BqHu2rPducGzDz5ZlfR1Z1s8x2J%2FgMlvOzx3C0IfoW2XNfQDODTi%2FKmvRXbjYhPZHPWJECpJdzJZIwNspNM9D6w00LBZ7Vtrn5AHC6%2FJV17C3Dz1y3rn0C8zZaBR0f06zAAAAwFBMVEUTnP0AXaoAAAAWov8AYbAImPgA%2F%2F8Bmvkjov8AXKgAf%2F8BY7MJdccFm%2FsknPcAAP8AWrQAXasAXKgAZq4fj%2F8Gm%2F0mo%2FoAf38Wpv8ime4vpv8uov8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAxAfajAAAAQHRSTlP59wD%2F%2FhMBK%2FyrAin6sf0BECbVFRDQFgIXDyu0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVffm%2BwAAAH5JREFUeNp1j0kSwyAMBAdBEIuN4zXb%2F%2F8ZRQZzylRxmC5AahCPOFMGE2cCw1YQinHLjFG71eOMi2hVMhiJ9p1vkhxdBWDSrPWGxZGS99Ojg4080UT3%2F%2BAlL3xKDSAc56f5Ap%2B3TH3m5RobQnX5gb56KLo6700OELmMrg%2FV%2FwI6eARZIhLWqQAAAABJRU5ErkJggg%3D%3D)](https://pypi.org/project/customtkinter/)
 [![Pillow](https://img.shields.io/badge/Pillow-11.3.0-3776AB?style=for-the-badge&logo=data%3Aimage%2Fpng%3Bbase64%2CiVBORw0KGgoAAAANSUhEUgAAAA0AAAAQCAMAAAD6fQULAAABk2lDQ1BJQ0MgUHJvZmlsZQAAeJx9kMtLAlEUxj%2FHwiijRQUREQNZKw2xTcvUQAQDMYOsFo3j6Ag6DjMjFbQM2rQQWvTY9Fq0aV1bF22DoCiCaNVf0GsTMp3rTGhFnsvl%2FPjuOefe%2BwHclqCqhTY%2FUFQMLREJ8fOpBd71jC700xrEsCDqajAej4HiO%2F%2BMjzs4WL7xsVl%2Fz1tGd0bSRcDBE0%2BJqmYQLxOPrBgq4w3iPo0eRbzLOGfxGeO0xdV6TTIRJr4l5kVZyBC%2FEXtFWSsCHJvvyRQzpHPTFiuMZcbppt5cExcLZdF%2BJ%2FuhW1LmZlk97SFEEMUM4uCRRhl5FGDAR1khRUeCzkOGtGqw5nBJXdPyOdngg%2BSQxEcVcdzLB%2FwB8p35%2FdvHhlY6BCbfAWeloaV3gItNYOChoXkOgB7y6vxSFTShLjlpc9ks8HJKNqeA3mugc1HPTgSsH7lDQPuTab6OAq5toFYxzc8j06wdU%2FMjUFUs7%2BxZOLkHkutA7ArY2wfGcnTn0j8eddQ9sn1oWWP7%2BAWPDnfilsbj6gAAAEhQTFRFCQoL%2Bfn6rKCdqIxzk29dmLTlolsfbWtiza6WXy4nmislFRERt8fk3tzPkyZYqKio3sivNCsWampqq3aK1qyj4seyztXnZUAJtSeYmAAAABh0Uk5TCA7y9vr6%2FuPw%2FP5M%2Fl7%2FEfP%2FAv%2BOmYX%2FaNu3WgAAAIJJREFUeNpljkkWwzAIQ8VgjF3bmdP737Q4WfavEOhJAISes%2BpFRAhBWUqp0rEgoJxzMcUzn%2FDjMLP0yFrrGMWsIRG0mo2xfdFSuqcCBykAIsBTa3FhvoGtSNSpBD3ymVXD6nzS7GBxX9c%2B5wUkYfO1v%2FXzKP7%2BCeyxmD%2FuePlM8McPCUoEKs75SxwAAAAASUVORK5CYII%3D)](https://pypi.org/project/pillow/)
@@ -42,7 +42,7 @@ A Windows 11 desktop app for recoloring the standard File Explorer folder icon.
 <a id="overview"></a>
 ## 📋 Overview
 
-The screenshots and workflow below describe the development branch. The download links point to the earlier v2.0.1 release. See the [Windows verification report](docs/verification.md) for live Explorer results and remaining limitations.
+The screenshots show the Windows 11 dashboard. See the [Windows verification report](docs/verification.md) for live Explorer results and remaining limitations.
 
 **Carpet Color** makes folders easier to identify at a glance. Choose a folder, pick a Color Fold preset or enter a HEX value, and preview the result before applying it.
 
@@ -53,13 +53,14 @@ Folder icons use the artwork supplied by the installed Windows shell, preserving
 ## ✨ Features
 
 - **Folder selection** through the Windows folder picker or drag and drop.
-- **30 named Color Fold presets**, an HSV picker, synchronized HEX and RGB, and named favorites.
+- **36 named Color Fold presets**, an HSV picker, synchronized HEX and RGB, and named favorites.
+- **Saved styles** with symbols, emoji, images, custom shortcuts and JSON exchange.
 - **Live preview** using the same rendering as the multi-resolution ICO.
 - **Batch apply, restore and session undo** with a local recovery journal and preservation of earlier folder settings.
 - **Light, Dark, and System themes** with UI scales of 90%, 100%, 110%, and 125%.
 - **English and Spanish** with a collapsible sidebar, compact navigation and reduced motion.
 - **Recent colors and optional local folder history** in Recents.
-- **Optional classic Explorer menu** for the portable build, with nine shared presets.
+- **Optional classic Explorer menu** for the packaged app, with nine shared presets.
 
 
 <a id="preview"></a>
@@ -133,15 +134,12 @@ Folder icons use the artwork supplied by the installed Windows shell, preserving
 
 ### For End Users
 
-The standalone Windows 11 x64 build is available in [Carpet Color v2.0.1](https://github.com/yeremyacuna/carpet-color/releases/tag/v2.0.1).
+Get [Carpet Color v2.3.0](https://github.com/yeremyacuna/carpet-color/releases/tag/v2.3.0) for Windows 11 x64.
 
-1. [Download the EXE](https://github.com/yeremyacuna/carpet-color/releases/download/v2.0.1/Carpet-Color-Windows-x64.exe) or the [ZIP distribution](https://github.com/yeremyacuna/carpet-color/releases/download/v2.0.1/Carpet-Color-v2.0.1-Windows-x64.zip).
-2. Extract the ZIP if you chose the archive.
-3. Run `Carpet-Color-Windows-x64.exe`.
+- [Installer](https://github.com/yeremyacuna/carpet-color/releases/download/v2.3.0/Carpet-Color-Setup-x64.exe) offers per-user installation and portable extraction.
+- [Portable ZIP](https://github.com/yeremyacuna/carpet-color/releases/download/v2.3.0/Carpet-Color-Portable-x64.zip) contains the executable and its runtime. Extract the entire directory and run Carpet Color.exe.
 
-The executable is unsigned; verify the downloaded file using [SHA256SUMS](https://github.com/yeremyacuna/carpet-color/releases/download/v2.0.1/SHA256SUMS).
-
-The packaged executable includes Python and the required desktop dependencies.
+The binaries are unsigned. Verify the download against [SHA256SUMS](https://github.com/yeremyacuna/carpet-color/releases/download/v2.3.0/SHA256SUMS). Python is bundled.
 
 ### For Developers (Run from Source)
 
@@ -234,55 +232,22 @@ In the portable EXE, enable **Explorer menu** to register a per-user cascade und
 
 ```text
 carpet-color/
-├── .env.example
-├── .gitignore
-├── assets/
-│   ├── banners/
-│   │   ├── carpet-color-readme-banner.png
-│   │   └── carpet-color-release-banner.png
-│   ├── icons/
-│   │   └── carpet-color.ico
-│   ├── logos/
-│   │   ├── carpet-color-symbol.png
-│   │   ├── carpet-color-wordmark-dark.png
-│   │   └── carpet-color-wordmark-light.png
-│   └── previews/
-│       ├── carpet-color-dark.png
-│       └── carpet-color-light.png
-├── scripts/
-│   ├── build-app-icon.py
-│   ├── build-installer.ps1
-│   ├── build-windows.ps1
-│   ├── CarpetColor.iss
-│   ├── installer-art.py
-│   └── verify-explorer.py
+├── assets/                  Color Fold graphics, symbols and licenses
+├── docs/                    Verification and development notes
+├── scripts/                 Build, packaging and Explorer checks
 ├── src/
-│   ├── __init__.py
-│   ├── core/
-│   │   ├── __init__.py
-│   │   ├── app_state.py
-│   │   ├── folder_manager.py
-│   │   ├── icon_generator.py
-│   │   ├── integration.py
-│   │   ├── menu.py
-│   │   ├── palette.py
-│   │   ├── shell.py
-│   │   └── windows_files.py
-│   ├── ui/
-│   │   ├── __init__.py
-│   │   ├── controls.py
-│   │   └── main_window.py
-│   └── main.py
-├── tests/
-│   ├── test_candidate.py
-│   └── test_windows_workflow.py
-├── docs/
-│   └── verification.md
+│   ├── main.py              Desktop and Explorer entry points
+│   ├── core/                Windows integration, recovery, rendering and state
+│   └── ui/
+│       ├── dashboard/       Pages and update controls
+│       ├── shared/          Design, controls and Windows frame
+│       ├── batch.py         Folder operation queue
+│       └── main_window.py   Navigation and window lifecycle
+├── tests/                   Regression and integration coverage
 ├── LICENSE
 ├── README.md
 └── requirements.txt
 ```
-
 
 <a id="safety-and-current-limitations"></a>
 ## 🔒 Safety and Current Limitations
@@ -296,8 +261,7 @@ carpet-color/
 <a id="distribution"></a>
 ## 📦 Distribution
 
-The [v2.0.1 release](https://github.com/yeremyacuna/carpet-color/releases/tag/v2.0.1) provides the standalone Windows 11 x64 EXE, a ZIP with the executable, license and quick-start instructions, and SHA-256 checksums. That release was verified on Windows 11 25H2 x64; Windows 10 is not yet verified.
-
+The Windows release workflow builds the setup program and portable ZIP on a version tag, then verifies the hashes before publishing. See [verification](docs/v2.md). The folder symbols use [Lucide](https://lucide.dev/) through [Iconify](https://iconify.design/). The Ko-fi mark comes from [Simple Icons](https://simpleicons.org/). Their notices are included in assets/symbols.
 
 <a id="license"></a>
 ## 📄 License

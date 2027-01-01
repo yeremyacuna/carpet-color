@@ -18,3 +18,16 @@ PALETTE = (
     ("Slate", "Pizarra", "#64748B"), ("Navy", "Marino", "#0B1437"),
 )
 MENU_COLORS = (0, 11, 2, 6, 7, 14, 17, 20, 29)
+
+# Keep the original indices stable for already registered Explorer commands.
+SWATCHES = (
+    *[PALETTE[i] for i in (5, 4, 0, 1, 6, 7)],
+    ("Golden", "Dorado", "#D4AF37"), PALETTE[8], PALETTE[9], PALETTE[24], PALETTE[25],
+    ("Bronze", "Bronce", "#CD7F32"),
+    *[PALETTE[i] for i in (10, 13, 11, 12, 14, 15)],
+    *[PALETTE[i] for i in (16, 17, 18, 29, 19, 20)],
+    *[PALETTE[i] for i in (21, 22, 23, 3, 2)],
+    ("Magenta", "Magenta", "#FF00FF"),
+    PALETTE[26], PALETTE[27], ("Gray", "Gris", "#808080"), PALETTE[28],
+    ("Charcoal", "Carbón", "#303030"), ("Black", "Negro", "#000000"),
+)

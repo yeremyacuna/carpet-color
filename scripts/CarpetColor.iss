@@ -70,7 +70,9 @@ Name: "{userprograms}\Carpet Color"; Filename: "{app}\Carpet Color.exe"; Paramet
 Name: "{userdesktop}\Carpet Color"; Filename: "{app}\Carpet Color.exe"; Parameters: "--setup {cm:Locale}"; WorkingDir: "{app}"; Tasks: desktopicon; Check: not PortableMode
 
 [Run]
-Filename: "{app}\Carpet Color.exe"; Parameters: "--setup {cm:Locale}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Carpet Color.exe"; Parameters: "--setup {cm:Locale}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent; Check: not PortableMode and not Updating
+Filename: "{app}\Carpet Color.exe"; Parameters: "--setup {cm:Locale}"; Flags: nowait; Check: Updating
+Filename: "{app}\Carpet Color.exe"; Parameters: "--review"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent; Check: PortableMode
 
 [UninstallRun]
 Filename: "{app}\Carpet Color.exe"; Parameters: "--uninstall-integrations"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveOwnedIntegrations"
@@ -78,6 +80,11 @@ Filename: "{app}\Carpet Color.exe"; Parameters: "--uninstall-integrations"; Flag
 [Code]
 var
   ModePage: TInputOptionWizardPage;
+
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:CCUpdate|0}') = '1';
+end;
 
 function PortableMode: Boolean;
 begin
@@ -92,10 +99,15 @@ begin
     CustomMessage('Choice'), True, False);
   ModePage.Add(CustomMessage('Install'));
   ModePage.Add(CustomMessage('Portable'));
-  if ExpandConstant('{param:portable|0}') = '1' then
+  if not Updating and (ExpandConstant('{param:portable|0}') = '1') then
     ModePage.SelectedValueIndex := 1
   else
     ModePage.SelectedValueIndex := 0;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := Updating and ((PageID = ModePage.ID) or (PageID = wpSelectDir));
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -122,6 +134,11 @@ begin
      'InstallLocation', Existing) and (CompareText(RemoveBackslash(Existing), RemoveBackslash(Target)) = 0)
      and FileExists(Target + '\unins000.exe') and FileExists(Target + '\Carpet Color.exe') then
     Exit;
+  if Updating then
+  begin
+    Result := CustomMessage('Conflict');
+    Exit;
+  end;
   if FindFirst(Target + '\*', Entry) then
   try
     repeat

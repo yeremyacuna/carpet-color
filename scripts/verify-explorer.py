@@ -36,6 +36,9 @@ def measure(hwnd, size, name, operation, expected, output):
             image = ImageGrab.grab(window=hwnd).crop((195, 140, 795, 470))
             elapsed = time.perf_counter() - start
             original = image.getpixel(reference)
+            if size == 32 and image.getpixel(target) == image.getpixel((0, 0)):
+                # Explorer can arrange small icons horizontally in a wide window.
+                target = (366, 24)
             actual = image.getpixel(target)
             if original[0] <= original[1] or original[1] <= original[2]:
                 raise RuntimeError("Reference pixel is outside the yellow icon. Check DPI and layout.")

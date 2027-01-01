@@ -25,6 +25,13 @@ def enabled():
         return False
 
 
+def owned_by_current_executable():
+    if not enabled():
+        return False
+    fields, _ = _read(KEY)
+    return Path(fields.get("Icon", ("",))[0]) == Path(sys.executable)
+
+
 def _values(language, exe=None):
     if exe is None and not getattr(sys, "frozen", False):
         raise OSError("The context menu requires the portable executable.")
@@ -45,6 +52,8 @@ def _values(language, exe=None):
 
 def configure(active, language):
     if enabled():
+        if not owned_by_current_executable():
+            raise FileExistsError("Another copy owns the Explorer menu.")
         values, children = _read(KEY)
         if set(values) != {"Owner", "MUIVerb", "Icon", "SubCommands", "MultiSelectModel"} or children != ["shell"]:
             raise OSError("The context menu contains external entries.")

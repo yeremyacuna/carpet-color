@@ -31,6 +31,9 @@ try {
     $brandIcon = Join-Path $repo "assets\icons\carpet-color.ico"
     $brandSymbol = Join-Path $repo "assets\logos\carpet-color-symbol.png"
     $entryPoint = Join-Path $repo "src\main.py"
+    $notices = Join-Path $OutputRoot "THIRD_PARTY.txt"
+    & $Python "$PSScriptRoot\third-party.py" $notices
+    if ($LASTEXITCODE -ne 0) { throw "Third-party notices could not be collected." }
     $layout = if ($PortableDirectory) { "--onedir" } else { "--onefile" }
     $buildArgs = @(
         "-m", "PyInstaller", $layout, "--windowed", "--noupx",
@@ -38,8 +41,10 @@ try {
         "--collect-data", "customtkinter",
         "--icon", $brandIcon,
         "--add-data", "${repo}\LICENSE:.",
-        "--add-data", "${brandIcon}:assets\icons",
+        "--add-data", "${notices}:.",
+        "--add-data", "${repo}\assets\icons:assets\icons",
         "--add-data", "${brandSymbol}:assets\logos",
+        "--add-data", "${repo}\assets\symbols:assets\symbols",
         "--specpath", $OutputRoot,
         "--workpath", (Join-Path $OutputRoot "build"),
         "--distpath", (Join-Path $OutputRoot "dist"),

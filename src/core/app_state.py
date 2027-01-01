@@ -8,12 +8,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from src.core.icon_generator import IconGenerationError, normalize_hex_color
+from src.core.symbols import PREFIX, validate_symbol
 
 
 APP_NAME = "Carpet Color"
 STATE_VERSION = 1
 DEFAULT_MAX_HISTORY = 20
 DEFAULT_MAX_RECENT_COLORS = 10
+MAX_STYLES = 32
 THEME_OPTIONS = ("light", "dark", "system")
 SCALE_OPTIONS = ("90%", "100%", "110%", "125%")
 
@@ -29,14 +31,30 @@ class HistoryEntry:
 
 @dataclass
 class AppSettings:
+    sharp: bool = False
+    logo: str = "light"
+    symbol_color: str = "#FFFFFF"
     language: str = "en"
     collapsed: bool = False
     reduced_motion: bool = False
+    check_updates: bool = False
+    last_update_check: str = ""
     appearance_mode: str = "dark"
     ui_scale: str = "100%"
     enable_drag_drop: bool = True
     remember_history: bool = True
     max_history_items: int = DEFAULT_MAX_HISTORY
+
+
+def parse_style(name, style):
+    if not isinstance(name, str) or not name.strip() or len(name) > 40 or not isinstance(style, dict):
+        raise ValueError("Invalid style.")
+    if set(style) != {"color", "mark", "sharp"} or type(style["sharp"]) is not bool:
+        raise ValueError("Invalid style fields.")
+    if not isinstance(style["color"], str):
+        raise ValueError("Invalid style color.")
+    validate_symbol(style["mark"])
+    return dict(color=normalize_hex_color(style["color"]), mark=style["mark"], sharp=style["sharp"])
 
 
 class AppState:
@@ -48,6 +66,9 @@ class AppState:
         self.history: list[HistoryEntry] = []
         self.recent_colors: list[str] = []
         self.favorites: dict[str, str] = {}
+        self.images: dict[str, int] = {}
+        self.styles = {}
+        self.style_keys = {}
         self.load()
 
     @staticmethod
@@ -59,6 +80,9 @@ class AppState:
         self.history.clear()
         self.recent_colors.clear()
         self.favorites.clear()
+        self.images.clear()
+        self.styles.clear()
+        self.style_keys.clear()
         try:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -67,15 +91,50 @@ class AppState:
             return
         settings = data.get("settings")
         if isinstance(settings, dict):
+            if settings.get("logo") in ("original", "light", "dark", "outline"):
+                self.settings.logo = settings["logo"]
+            if isinstance(settings.get("symbol_color"), str):
+                try:
+                    self.settings.symbol_color = normalize_hex_color(settings["symbol_color"])
+                except IconGenerationError:
+                    pass
+            checked = settings.get("last_update_check")
+            if isinstance(checked, str):
+                try:
+                    datetime.strptime(checked, "%Y-%m-%d %H:%M UTC")
+                    self.settings.last_update_check = checked
+                except ValueError:
+                    pass
             for key, options in (("language", ("en", "es")), ("appearance_mode", THEME_OPTIONS), ("ui_scale", SCALE_OPTIONS),
                                  ("max_history_items", (10, 20, 30, 50))):
                 value = settings.get(key)
                 if value in options:
                     setattr(self.settings, key, value)
-            for option in ("enable_drag_drop", "remember_history", "collapsed", "reduced_motion"):
+            for option in ("enable_drag_drop", "remember_history", "collapsed", "reduced_motion", "check_updates", "sharp"):
                 value = settings.get(option)
                 if isinstance(value, bool):
                     setattr(self.settings, option, value)
+        images = data.get("images")
+        if isinstance(images, dict):
+            for mark, count in list(images.items())[:8]:
+                if mark.startswith(PREFIX) and type(count) is int and 0 <= count <= 1000000:
+                    try:
+                        validate_symbol(mark)
+                    except ValueError:
+                        continue
+                    self.images[mark] = count
+        styles = data.get("styles")
+        if isinstance(styles, dict):
+            for name, style in list(styles.items())[:MAX_STYLES]:
+                try:
+                    self.styles[name] = parse_style(name, style)
+                except ValueError:
+                    continue
+        shortcuts = data.get("style_keys")
+        if isinstance(shortcuts, dict):
+            for key, name in shortcuts.items():
+                if key in "123456789" and len(key) == 1 and isinstance(name, str) and name in self.styles:
+                    self.style_keys[key] = name
         history = data.get("history")
         if isinstance(history, list):
             for entry in history:
@@ -117,6 +176,9 @@ class AppState:
     def save(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
+            "images": self.images,
+            "styles": self.styles,
+            "style_keys": self.style_keys,
             "favorites": self.favorites,
             "version": STATE_VERSION, "settings": asdict(self.settings),
             "history": [asdict(item) for item in self.history[:self.settings.max_history_items]],
@@ -130,6 +192,37 @@ class AppState:
             temporary.replace(self.state_path)
         finally:
             temporary.unlink(missing_ok=True)
+
+    def export_styles(self, path):
+        with path.open("x", encoding="utf-8") as stream:
+            json.dump({"version": 1, "styles": self.styles}, stream, ensure_ascii=False, indent=2)
+
+    def import_styles(self, path):
+        with path.open("rb") as stream:
+            data = stream.read(2*1024*1024+1)
+        if len(data) > 2*1024*1024:
+            raise ValueError("Style file too large.")
+        payload = json.loads(data)
+        if (not isinstance(payload, dict) or set(payload) != {"version", "styles"}
+                or type(payload["version"]) is not int or payload["version"] != 1
+                or not isinstance(payload["styles"], dict)):
+            raise ValueError("Invalid style file.")
+        entries = payload["styles"]
+        if len(entries)+len(self.styles) > MAX_STYLES or self.styles.keys() & entries.keys():
+            raise ValueError("Duplicate style or limit exceeded.")
+        additions = {name: parse_style(name, style) for name, style in entries.items()}
+        self.styles.update(additions)
+        try:
+            self.save()
+        except OSError:
+            for name in additions:
+                del self.styles[name]
+            raise
+
+    def remember_image(self, mark):
+        if mark not in self.images and len(self.images) >= 8:
+            raise ValueError("Image library full.")
+        self.images.setdefault(mark, 0)
 
     def record_color_application(self, folder_path: Path, color: str, icon_type: str = "generated_color") -> None:
         color = normalize_hex_color(color)

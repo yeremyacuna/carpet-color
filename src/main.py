@@ -7,13 +7,22 @@ if not __package__:
 
 def main():
     from src.core.app_state import AppState
+    state_path = None
 
     if sys.argv[1:] == ["--uninstall-integrations"]:
         from src.core.integration import remove_owned_integrations
         remove_owned_integrations()
         return 0
 
-    if len(sys.argv) == 3 and sys.argv[1] == "--setup" and sys.argv[2] in ("en", "es"):
+    if sys.argv[1:] == ["--review"]:
+        state_path = AppState.default_state_path().with_name("review-state.json")
+        if not state_path.exists():
+            state = AppState(state_path)
+            state.settings.language = "es"
+            state.settings.appearance_mode = "system"
+            state.settings.remember_history = False
+            state.save()
+    elif len(sys.argv) == 3 and sys.argv[1] == "--setup" and sys.argv[2] in ("en", "es"):
         state = AppState()
         if not state.state_path.exists():
             state.settings.language = sys.argv[2]
@@ -39,7 +48,7 @@ def main():
 
     from src.ui.main_window import MainWindow
 
-    MainWindow().mainloop()
+    MainWindow(state_path).mainloop()
     return 0
 
 

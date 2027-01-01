@@ -14,7 +14,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.core.icon_generator import EMOJI, FolderIconGenerator, normalize_hex_color
+from src.core.icon_generator import FolderIconGenerator, normalize_hex_color
+from src.core.symbols import PREFIX, validate_symbol
 from src.core.app_state import AppState
 from src.core import shell
 from src.core.windows_files import (
@@ -56,18 +57,18 @@ class Undo:
 class FolderManager:
     @staticmethod
     def apply_color(folder_path: str, hex_color: str, scale_percent: int = 100, *,
-                    emoji="", expected=None) -> FolderColorResult:
+                    emoji="", expected=None, sharp=False) -> FolderColorResult:
         def render(path):
-            FolderIconGenerator.generate(hex_color, path, scale_percent=scale_percent, emoji=emoji)
+            FolderIconGenerator.generate(hex_color, path, scale_percent=scale_percent, emoji=emoji, sharp=sharp)
 
-        return FolderManager._change(folder_path, render, (hex_color, emoji), expected=expected)
+        return FolderManager._change(folder_path, render, (hex_color, emoji, sharp), expected=expected)
 
     @staticmethod
     def undo(change: Undo):
         render = None
         if change.previous:
-            color, emoji = change.previous
-            render = lambda path: FolderIconGenerator.generate(color, path, emoji=emoji)
+            color, emoji, sharp = change.previous
+            render = lambda path: FolderIconGenerator.generate(color, path, emoji=emoji, sharp=sharp)
         return FolderManager._change(str(change.folder), render, change.previous, change)
 
     @staticmethod
@@ -108,7 +109,7 @@ class FolderManager:
                         guards.enter_context(checked_handle(element, expected if element == folder else None,
                                                             share=SHARE_READ | SHARE_WRITE, directory=True))
                 if style:
-                    style = (normalize_hex_color(style[0]), style[1])
+                    style = (normalize_hex_color(style[0]), style[1], bool(len(style) > 2 and style[2]))
                 icon_path, changed, command = _change_folder(folder, render, style, undo)
             if changed:
                 shell.notify(folder)
@@ -139,7 +140,7 @@ class FolderManager:
             _check_icon(folder, state["active"])
             if not _attrs(folder) & READONLY:
                 raise OSError("Folder attributes changed outside Carpet Color.")
-            return state.get("style")
+            return _style(state)[:2]
         return None
 
     @staticmethod
@@ -201,6 +202,14 @@ def _folder_lock(folder):
             kernel.ReleaseMutex(mutex)
     finally:
         kernel.CloseHandle(mutex)
+
+
+def _style(state):
+    """Read custom thumbnails while keeping the 2.1 recovery format usable."""
+    style = state.get("style")
+    if style:
+        return [style[0], state.get("custom_symbol", style[1]), state.get("sharp", False)]
+    return None
 
 
 def _journal(folder):
@@ -350,7 +359,15 @@ def _change_managed(folder, journal, journal_id, render, created, style, undo):
             installed = _confirm_icon(folder, icon_path, installed, desired_attrs)
         current = dict(previous, revision=revision, active=pending["new_icon"], installed=installed,
                        retired=previous["active"], removed_ini=before["id"] if mode == "remove" else None)
-        current["style"] = style
+        current.pop("custom_symbol", None)
+        current.pop("sharp", None)
+        if style and style[2]:
+            current["sharp"] = True
+        if style and style[1].startswith(PREFIX):
+            current["custom_symbol"] = style[1]
+            current["style"] = [style[0], ""]
+        else:
+            current["style"] = style[:2] if style else None
         _write_json(manifest, current, expected=manifest_snapshot)
     except (OSError, ValueError, RuntimeError) as exc:
         try:
@@ -369,7 +386,7 @@ def _change_managed(folder, journal, journal_id, render, created, style, undo):
     if (not undo and location == folder and (not previous["active"] or previous.get("style"))
             and (before or render)):
         command = Undo(folder, tuple(identity(folder.lstat())), revision if render else None,
-                       previous.get("style"), previous["original"], _attrs(folder), current["installed"])
+                       _style(previous), previous["original"], _attrs(folder), current["installed"])
     return (icon_path, True, command), not current["active"]
 
 
@@ -526,8 +543,16 @@ def _load_state(path, journal_id, *, pending=False):
                 if field != "after" and not _valid_id(saved["id"]):
                     raise ValueError
         if not pending and state.get("style") is not None:
+            if type(state.get("sharp", False)) is not bool:
+                raise ValueError
             color, emoji = state["style"]
-            if normalize_hex_color(color) != color or emoji not in EMOJI:
+            validate_symbol(emoji)
+            if "custom_symbol" in state:
+                thumbnail = state["custom_symbol"]
+                if emoji or not isinstance(thumbnail, str) or not thumbnail.startswith(PREFIX):
+                    raise ValueError
+                validate_symbol(thumbnail)
+            if normalize_hex_color(color) != color:
                 raise ValueError
         if type(state["folder_attrs"]) is not int:
             raise ValueError
