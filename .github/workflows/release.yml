@@ -2,14 +2,29 @@ name: Windows release
 on:
   push:
     tags: ["v*.*.*"]
+    branches: ["release/v*.*.*"]
+env:
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   build:
     runs-on: windows-2025
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     steps:
+      - id: release
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME -replace '^release/', ''
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid release name" }
+          "tag=$tag" | Add-Content $env:GITHUB_OUTPUT
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -19,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           $version = python -c "from src import __version__; print(__version__)"
-          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag mismatch" }
+          if ("${{ steps.release.outputs.tag }}" -ne "v$version") { throw "Tag mismatch" }
           python -m pip install -r requirements.txt
           if ($LASTEXITCODE) { throw "Dependency installation failed" }
           python -m unittest discover -s tests -k test_hex
@@ -49,8 +64,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
         run: |
           sha256sum --check SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Carpet Color $GITHUB_REF_NAME" \
+          gh release create "$RELEASE_TAG" --verify-tag --title "Carpet Color $RELEASE_TAG" \
             --notes "Windows 11 x64. Updated folder rendering, inline theme editor, Lucide symbols, saved styles, batch review, help and updates. The installer is unsigned. Verify the SHA-256 hashes before use." \
             Carpet-Color-Setup-x64.exe Carpet-Color-Portable-x64.zip SHA256SUMS
